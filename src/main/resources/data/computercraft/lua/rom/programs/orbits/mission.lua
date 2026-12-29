@@ -4,7 +4,7 @@ orbit.setOrbit(body or "earth", tonumber(axis) or 42, 0, tonumber(inclination) o
 orbit.attitude("track", body or "earth")
 while true do
   local s = orbit.telemetry()
-  print(("%.1f m  phase %.1f  flux %.2f"):format(s.altitude, s.phase, s.solarFlux))
-  if s.hazard.id then print("Avoiding " .. s.hazard.id) end
+  print(("高度 %.1f  相位 %.1f  光照 %.2f"):format(s.altitude, s.phase, s.solarFlux))
+  if s.hazard.id then print("正在避开 " .. s.hazard.id) end
   sleep(1)
 end

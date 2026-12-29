@@ -44,6 +44,7 @@ final class ShowcaseLab {
         var engine = (ThrusterEntity) ground.getBlockEntity(console.east());
         engine.advanced = true;
         engine.configure(0, false);
+        ground.setBlockAndUpdate(origin.offset(4, 1, 0), PhotoPrinter.BLOCK.get().defaultBlockState());
 
         // Parts for the manufacturing exercise, including exactly one kit's worth of iron.
         var locker = origin.offset(-6, 1, 0);
@@ -113,8 +114,14 @@ final class ShowcaseLab {
         sign(level, base.offset(-6, 4, -1), "01  制作卫星", "取出 13 个铁块", "投入旁边的机器", "带电脑去太空");
         sign(level, base.offset(0, 4, -1), "02  飞行控制", "右键下方电脑", "按 3 拍摄地球", "按 7 测试推进");
         sign(level, base.offset(6, 4, -1), "03  学 Lua", "在主控按 0", "输入 hello", "再试 edit pulse");
-        sign(level, base.offset(4, 4, -1), "查看卫星", "/sableorbit", "view satellite", "拼成一行输入");
-        sign(level, base.offset(8, 4, -1), "返回这里", "/execute in", "overworld run", "tp @s 0 -60 3");
+        sign(level, base.offset(4, 4, -1), "照片打印机", "拍好后空手右键", "拿到照片后", "右键墙面粘贴");
+        sign(level, base.offset(8, 4, -1), "返回实验台", "/flightlab", "查看飞船", "/flightlab fleet 1");
+        sign(level, base.offset(-4, 4, -1), "查看卫星", "输入", "/flightlab", "加空格 satellite");
+        sign(level, base.offset(2, 4, -1), "试着拍四张", "光学和红外", "紫外和深度图", "贴在身后墙上");
+        for (int x = -8; x <= 8; x++) {
+            if (Math.abs(x) <= 1) continue;
+            for (int y = 1; y <= 4; y++) put(level, base, x, y, 7, Blocks.WHITE_CONCRETE);
+        }
         for (int x = 5; x <= 7; x++) put(level, base, x, 1, 0, Blocks.BOOKSHELF);
         put(level, base, 6, 2, 0, Blocks.LECTERN);
     }

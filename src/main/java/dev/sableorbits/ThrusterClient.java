@@ -24,6 +24,7 @@ public final class ThrusterClient {
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(Thrusters.GENERATOR_ENTITY.get(), context -> new GravityRenderer());
+        event.registerBlockEntityRenderer(PhotoPrint.ENTITY.get(), context -> new PhotoRenderer());
         event.registerBlockEntityRenderer(Thrusters.ENTITY.get(), context -> (engine, partial, stack, buffers, light, overlay) -> {
             var state = engine.getBlockState();
             var input = state.getValue(ThrusterBlock.FACING).getOpposite();

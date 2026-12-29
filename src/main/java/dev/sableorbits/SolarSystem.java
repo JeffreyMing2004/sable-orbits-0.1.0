@@ -551,13 +551,13 @@ final class SolarSystem {
             int side = type == WATER ? WaterPlanet.side(body) : type.side;
             long pieces = side == 0 ? FragmentPieces.mask(body, type) : 0;
             entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, side)),
-                    new Quaternionf(pose.orientation()), pieces, side, type == SATELLITE ? flight.jets() : 0));
+                    new Quaternionf(pose.orientation()), pieces, side, type == SATELLITE ? flight.jets() : 0, null));
         });
         users.craft.forEach((id, user) -> {
             if (container.getSubLevel(id) instanceof ServerSubLevel body && !body.isRemoved()) {
                 var pose = body.logicalPose();
                 entries.add(new SystemSnapshot.Entry(id, SATELLITE, Celestial.center(body, pose, 1),
-                        new Quaternionf(pose.orientation()), 7, 0, user.jets()));
+                        new Quaternionf(pose.orientation()), 7, 0, user.jets(), user.panels));
             }
         });
         return new SystemSnapshot(entries);

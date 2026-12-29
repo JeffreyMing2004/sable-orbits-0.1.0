@@ -2,6 +2,7 @@ package dev.sableorbits;
 
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import net.minecraft.nbt.CompoundTag;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -23,17 +24,37 @@ final class SatelliteCamera {
     private CompletableFuture<CameraFrame.Photo> job;
     private long tick;
     private int serial;
+    private CompoundTag lastPrint;
+
+    void loadPrint(CompoundTag tag) {
+        if (!tag.contains("print")) return;
+        lastPrint = tag.getCompound("print");
+        serial = lastPrint.getInt("id");
+    }
+
+    CompoundTag printable() {
+        if (job == null || !job.isDone() || job.isCompletedExceptionally()) return lastPrint;
+        if (lastPrint == null || lastPrint.getInt("id") != serial) {
+            lastPrint = new CompoundTag();
+            lastPrint.putInt("id", serial);
+            lastPrint.putLong("tick", tick);
+            lastPrint.putString("band", frame.band.name().toLowerCase(java.util.Locale.ROOT));
+            lastPrint.putByteArray("pixels", job.join().print());
+        }
+        return lastPrint;
+    }
 
     int capture(SolarSystem solar, ServerSubLevelContainer container, ServerSubLevel body,
                 CameraFrame.Band band, int w, int h, double fov) {
         long now = container.getLevel().getGameTime();
         if (job != null && (!job.isDone() || now - tick < 20)) throw new IllegalArgumentException("Camera busy");
+        printable();
         var rotation = new Quaterniond(body.logicalPose().orientation());
         var eye = Celestial.center(body, body.logicalPose(), 1)
                 .add(rotation.transform(new Vector3d(-3.5, 3.5, -7).div(16)));
         var sun = solar.sun(container);
-        var exposure = new CameraFrame(band, w, h, fov, eye, rotation,
-                sun == null ? new Vector3d() : SableOrbits.center(sun));
+        var sunlight = sun == null ? null : SableOrbits.center(sun);
+        var exposure = new CameraFrame(band, w, h, fov, eye, rotation, sunlight == null ? new Vector3d() : sunlight);
         List<CameraFrame.Cube> scene = new ArrayList<>();
         for (var entry : solar.snapshot(container).entries()) {
             var type = entry.type();
@@ -48,8 +69,14 @@ final class SatelliteCamera {
                     if ((entry.pieces() & 1L << i) == 0) continue;
                     var p = pieces.get(i).offset();
                     var center = q.transform(new Vector3d(p.getX(), p.getY(), p.getZ())).add(entry.center());
+                    if (type == Celestial.SATELLITE && i != 0) {
+                        center.add(q.transform(new Vector3d(0, SolarTracking.OFFSET, 0)));
+                        var panel = new Quaterniond(q).mul(new Quaterniond(entry.panelRotation(sunlight, p.getX())));
+                        scene.add(new CameraFrame.Cube(center, panel, new Vector3d(0.5, 0.05, 0.4375), -1, 0x293b89, false));
+                        continue;
+                    }
                     scene.add(new CameraFrame.Cube(center, q, new Vector3d(0.5), -1,
-                            type == Celestial.SATELLITE ? (i == 0 ? 0xd8dce2 : 0x293b89) : type == Celestial.ICE ? 0xbbeeff : 0x977c69, false));
+                            type == Celestial.SATELLITE ? 0xd8dce2 : type == Celestial.ICE ? 0xbbeeff : 0x977c69, false));
                 }
             }
         }

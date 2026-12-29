@@ -70,6 +70,9 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.isOnboard()` | 所有电脑可查询本机是否在卫星上。其余飞控接口每次都校验位置 |
 | `orbit.telemetry()` | 返回位置、速度、质量、角速度 spin、前向 forward、上方 up、引力加速度 gravity、推力 force、喷口位掩码 jets、航态和轨道参数 |
 | `orbit.power()` | 电量 charge、容量 capacity（J）、percent、发电 generated 和耗电 draw（W）、本次加载以来已耗能 consumed（J）、面板数 panels、相对辐照度 flux、是否完全遮光 eclipse、是否自制 manufactured |
+| `orbit.panels()` | 自制卫星返回 left 和 right 两块板的 pitch、tilt 及 automatic=false。自然卫星返回 automatic=true |
+| `orbit.panel("left", pitch, tilt)` | 仅用于自制卫星。left、right、both 分别选择机身局部 −X、+X 或两块板。俯仰角 pitch 为 −180° 至 180°，倾角 tilt 为 −90° 至 90°，省略时取 0° |
+| `orbit.panel("both", "sun")` | 按当前姿态和各自的支点对准太阳一次。持续追日可运行 `rom/programs/orbits/solar` |
 | `orbit.plan()` | maxAcceleration 是当前质量下的最大加速度，deltaV 是剩余电量全部用于电推时的理想速度增量。已有轨道时还返回目标 UUID、近远心距 periapsis / apoapsis、参考半径 referenceRadius、实际半径减参考半径 radialError 和参考周期 period（秒） |
 | `orbit.relative(name)` | 相对位置 delta、相对速度 velocity、距离 distance、接近速度 closingSpeed、视线可达 visible。closestTime 和 closestDistance 按当前相对速度预测未来 120 秒内最近接近的秒数和距离 |
 | `orbit.history()` | 飞行记录仪，每秒一行，保存最近两分钟的位置、速度、质量、太阳辐照度、任务、喷口和避障状态，重启清空 |
@@ -99,7 +102,9 @@ rom/programs/orbits/ground change-me download 1 earth.png
 
 电池容量 120,000 J，工作待机功耗 1.5 W。两块板分别计算，每块在 1 AU 时发电 90 W，最近处限为 180 W。完全进入阴影时停止发电。星体按转动后的立方体检测，碎块按剩余的方块检测。传感器读取免费，设置轨道、切换飞行任务、设置姿态、开关避障依次消耗 12、3、2、1 J。每 1 N·s 电推冲量消耗 0.6 J。拍照消耗 `15 + 宽 * 高 / 10000` J。
 
-空白卫星在 CC 电脑关闭或拆除后停止主动控制。重启时先滑行。可将自己的飞行任务写入 `startup.lua`，例如每次开机执行 `orbit.setOrbit("earth", 42, 0, 15)`。命令电量不足会报错，可以用 `pcall` 处理。避免在循环里持续刷新同一个目标。
+自制卫星的板面初始朝机身局部 +Y。先绕局部 Z 轴转动 tilt，再绕 X 轴转动 pitch。板面正对太阳时获得全部光照，倾斜时按入射角余弦降低发电，背光时发电为零。关机、拆除电脑和重载存档都会保留最后的局部角度。调节太阳能板无需电量，电池耗尽时可以重新对准太阳充电。
+
+空白卫星在 CC 电脑关闭或拆除后停止主动控制。重启时先滑行。可将自己的飞行任务写入 `startup.lua`，例如每次开机执行 `orbit.setOrbit("earth", 42, 0, 15)`。命令电量不足会报错，可以用 `pcall` 处理。
 
 ### 收发器
 

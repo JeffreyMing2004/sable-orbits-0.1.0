@@ -25,9 +25,15 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
     static final StreamCodec<RegistryFriendlyByteBuf, SystemSnapshot> CODEC =
             StreamCodec.ofMember(SystemSnapshot::write, SystemSnapshot::read);
 
-    record Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, long pieces, int side, int jets) {
+    record Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, long pieces, int side, int jets,
+                 SolarTracking.Panels panels) {
         Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, long pieces, int side) {
-            this(id, type, center, rotation, pieces, side, 0);
+            this(id, type, center, rotation, pieces, side, 0, null);
+        }
+
+        Quaternionf panelRotation(Vector3d sun, int wing) {
+            if (panels == null) return SolarTracking.orientation(sun, center, rotation, wing);
+            return new Quaternionf(panels.wing(wing).rotation());
         }
 
         boolean vanilla() {
@@ -87,6 +93,13 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             if (entry.type == Celestial.SATELLITE) {
                 out.writeByte((int) entry.pieces);
                 out.writeByte(entry.jets);
+                out.writeBoolean(entry.panels != null);
+                if (entry.panels != null) {
+                    out.writeFloat(entry.panels.left().pitch());
+                    out.writeFloat(entry.panels.left().tilt());
+                    out.writeFloat(entry.panels.right().pitch());
+                    out.writeFloat(entry.panels.right().tilt());
+                }
             } else if (entry.vanilla()) {
                 out.writeLong(entry.pieces);
             } else if (entry.type == Celestial.WATER) {
@@ -102,7 +115,11 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             Vector3d center = new Vector3d(in.readDouble(), in.readDouble(), in.readDouble());
             Quaternionf rotation = in.readQuaternion();
             if (type == Celestial.SATELLITE) {
-                return new Entry(id, type, center, rotation, in.readUnsignedByte(), 0, in.readUnsignedByte());
+                int pieces = in.readUnsignedByte(), jets = in.readUnsignedByte();
+                var panels = in.readBoolean() ? new SolarTracking.Panels(
+                        new SolarTracking.Angles(in.readFloat(), in.readFloat()),
+                        new SolarTracking.Angles(in.readFloat(), in.readFloat())) : null;
+                return new Entry(id, type, center, rotation, pieces, 0, jets, panels);
             }
             return new Entry(id, type, center, rotation, type.side == 0 ? in.readLong() : 0,
                     type == Celestial.WATER ? in.readVarInt() : type.side);

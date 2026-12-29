@@ -47,7 +47,18 @@ final class Satellite extends SavedData {
         double e = tag.getDouble("eccentricity");
         if (Double.isFinite(e)) flight.eccentricity = Math.clamp(e, 0, 0.85);
         if (tag.contains("charge")) flight.power.restore(tag.getDouble("charge"));
+        flight.camera.loadPrint(tag);
+        if (tag.contains("panels")) {
+            var data = tag.getCompound("panels");
+            flight.panels = new SolarTracking.Panels(panel(data, "left"), panel(data, "right"));
+        }
         return flight;
+    }
+
+    private static SolarTracking.Angles panel(CompoundTag data, String side) {
+        float pitch = data.getFloat(side + "Pitch"), tilt = data.getFloat(side + "Tilt");
+        if (!Float.isFinite(pitch) || !Float.isFinite(tilt)) return SolarTracking.FLAT;
+        return new SolarTracking.Angles(Math.clamp(pitch, -180, 180), Math.clamp(tilt, -90, 90));
     }
 
     private static double angle(CompoundTag tag, String key) {
@@ -65,6 +76,16 @@ final class Satellite extends SavedData {
         tag.putDouble("node", node);
         tag.putDouble("eccentricity", eccentricity);
         tag.putDouble("charge", power.charge);
+        var print = camera.printable();
+        if (print != null) tag.put("print", print);
+        if (owner != null) {
+            var data = new CompoundTag();
+            data.putFloat("leftPitch", panels.left().pitch());
+            data.putFloat("leftTilt", panels.left().tilt());
+            data.putFloat("rightPitch", panels.right().pitch());
+            data.putFloat("rightTilt", panels.right().tilt());
+            tag.put("panels", data);
+        }
         return tag;
     }
 
@@ -116,6 +137,7 @@ final class Satellite extends SavedData {
     }
 
     final SatelliteCamera camera = new SatelliteCamera();
+    SolarTracking.Panels panels = SolarTracking.REST;
     final Proximity proximity = new Proximity();
     final Vector3d command = new Vector3d(), pointing = new Vector3d(), lastForce = new Vector3d();
     final Vector3d acceleration = new Vector3d();
@@ -148,7 +170,8 @@ final class Satellite extends SavedData {
         hardware = owner == null ? (int) FragmentPieces.mask(body, Celestial.SATELLITE) : 7;
         var sun = system.sun(container);
         double flux = 0;
-        int panels = 0, lit = 0;
+        int count = 0, lit = 0;
+        double illumination = 0;
         system.sight.sample(system, container);
         if (sun != null) {
             var star = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side);
@@ -156,13 +179,22 @@ final class Satellite extends SavedData {
             flux = Celestial.AU * Celestial.AU / Math.max(1, star.distanceSquared(core));
             for (int i = 1; i <= 2; i++) {
                 if ((hardware & 1 << i) == 0) continue;
-                panels++;
-                var wing = body.logicalPose().orientation().transform(scratch.set(i == 1 ? -1 : 1, SolarTracking.OFFSET, 0)).add(core);
-                if (system.sight.clear(wing, star, sun.getUniqueId())) lit++;
+                count++;
+                int x = i == 1 ? -1 : 1;
+                var rotation = body.logicalPose().orientation();
+                var wing = rotation.transform(scratch.set(x, SolarTracking.OFFSET, 0)).add(core);
+                if (!system.sight.clear(wing, star, sun.getUniqueId())) continue;
+                lit++;
+                if (owner == null) {
+                    illumination++;
+                } else {
+                    var localSun = rotation.transformInverse(star.sub(wing, new Vector3d()));
+                    illumination += panels.wing(x).incidence(localSun);
+                }
             }
         }
-        solarFlux = panels == 0 ? 0 : flux * lit / panels;
-        power.sample(sampleTick, panels, solarFlux, lit == 0, owner == null || online);
+        solarFlux = count == 0 ? 0 : flux * illumination / count;
+        power.sample(sampleTick, count, solarFlux, lit == 0, owner == null || online);
         dirty();
         if (owner != null && !online) return;
         contacts.clear();

@@ -8,6 +8,27 @@ import org.joml.Vector3d;
 final class SolarTracking {
     static final float HEIGHT = 6.75f / 16;
     static final float OFFSET = HEIGHT - 0.5f;
+    static final Angles FLAT = new Angles(0, 0);
+    static final Panels REST = new Panels(FLAT, FLAT);
+
+    record Panels(Angles left, Angles right) {
+        Angles wing(int x) {
+            return x < 0 ? left : right;
+        }
+    }
+
+    /** Degrees in the satellite's local frame, applied in the same order as the natural tracker. */
+    record Angles(float pitch, float tilt) {
+        Quaterniond rotation() {
+            return new Quaterniond().rotateX(Math.toRadians(pitch)).rotateZ(Math.toRadians(tilt));
+        }
+
+        double incidence(Vector3d towardSun) {
+            if (towardSun.lengthSquared() < 1e-12) return 0;
+            var normal = rotation().transform(new Vector3d(0, 1, 0));
+            return Math.clamp(normal.dot(towardSun) / towardSun.length(), 0, 1);
+        }
+    }
 
     private SolarTracking() {}
 
@@ -17,11 +38,15 @@ final class SolarTracking {
         Vector3d direction = sun.sub(core, new Vector3d());
         craft.transformInverse(direction);
         direction.sub(wing, OFFSET, 0);
-        if (!direction.isFinite() || direction.lengthSquared() < 1e-12) return new Quaternionf();
+        return new Quaternionf(aim(direction).rotation());
+    }
+
+    static Angles aim(Vector3d direction) {
+        if (!direction.isFinite() || direction.lengthSquared() < 1e-12) return FLAT;
         double yz = Math.hypot(direction.y, direction.z);
         double pitch = yz < 1e-9 ? 0 : Math.atan2(direction.z, direction.y);
         double tilt = Math.atan2(-direction.x, yz);
         // Near a half turn the float half-angle sine can round to one and lose the tilt.
-        return new Quaternionf(new Quaterniond().rotateX(pitch).rotateZ(tilt));
+        return new Angles((float) Math.toDegrees(pitch), (float) Math.toDegrees(tilt));
     }
 }

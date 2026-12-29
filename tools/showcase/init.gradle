@@ -1,4 +1,4 @@
-// Isolated dedicated-server smoke test of the exact downloadable save.
+// Test a new Flight Lab preset, or the original downloadable save with -PlegacyLab.
 allprojects {
     layout.buildDirectory = 'build/showcase'
     afterEvaluate {
@@ -11,18 +11,25 @@ allprojects {
         tasks.named('runServer').configure {
             doFirst {
                 def dir = game.get().asFile
-                project.copy {
-                    from project.zipTree(project.file('examples/Sable-Orbits-Flight-Lab.zip'))
-                    into dir
+                dir.mkdirs()
+                def legacy = project.hasProperty('legacyLab')
+                if (legacy) {
+                    project.copy {
+                        from project.zipTree(project.file('examples/Sable-Orbits-Flight-Lab.zip'))
+                        into dir
+                    }
                 }
-                new File(dir, 'server.properties').text = '''level-name=Sable Orbits Flight Lab
+                new File(dir, 'server.properties').text = """level-name=Sable Orbits Flight Lab
+level-type=sable_orbits:flight_lab
+level-seed=12619
 server-ip=127.0.0.1
 server-port=0
-gamemode=creative
+gamemode=${legacy ? 'creative' : 'survival'}
+difficulty=${legacy ? 'peaceful' : 'normal'}
 view-distance=4
 simulation-distance=4
 max-tick-time=300000
-'''
+"""
             }
         }
     }

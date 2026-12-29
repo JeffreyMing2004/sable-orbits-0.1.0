@@ -4,6 +4,10 @@ local buttons = {
   ["1"]="status", ["2"]="ellipse", ["3"]="optical", ["4"]="infrared",
   ["5"]="ultraviolet", ["6"]="depth", ["8"]="reset"
 }
+local labels = {
+  status="遥测", ellipse="椭圆轨道", optical="光学", infrared="红外",
+  ultraviolet="紫外", depth="深度", reset="恢复圆轨道"
+}
 local pending, timeout, retry, preview
 local paper = colors.white
 local accent = term.isColor() and colors.cyan or paper
@@ -19,24 +23,24 @@ end
 local function menu(note)
   term.setBackgroundColor(colors.black)
   term.clear()
-  line(1, "  SABLE ORBITS     /     FLIGHT LAB", accent)
-  line(3, "  1   Read live instruments")
-  line(4, "  2   Fly an inclined ellipse around Earth")
-  line(5, "  3   Photograph Earth in visible light")
-  line(6, "  4   Infrared           5   Ultraviolet")
-  line(7, "  6   Depth map          7   Pulse local engine")
-  line(8, "  8   Restore level circular orbit")
-  line(9, "  9   Toggle half gravity for a test jump")
-  line(10, "  0   Open shell and try hello or edit pulse", accent)
-  line(12, note or "Press a number to begin.", orange)
-  line(18, "  No link? Earth may be blocking the signal.")
-  line(19, "  Retry with 1 or visit the satellite.")
+  line(1, "  SABLE ORBITS  /  飞行课", accent)
+  line(3, "  1   查看卫星遥测")
+  line(4, "  2   绕地椭圆轨道")
+  line(5, "  3   拍摄地球")
+  line(6, "  4   红外        5   紫外")
+  line(7, "  6   深度图      7   测试推进器")
+  line(8, "  8   恢复圆轨道")
+  line(9, "  9   切换半重力")
+  line(10, "  0   命令行  hello / edit pulse", accent)
+  line(12, note or "按数字键开始", orange)
+  line(18, "  地球可能遮挡信号")
+  line(19, "  按 1 重试")
 end
 
 local function ask(op)
   pending = tostring(math.random(1, 9999999))
   local ok = pcall(satcom.transmit, up, down, "lab " .. pending .. " " .. op)
-  menu(ok and "  Waiting for " .. op .. "..." or "  Could not transmit.")
+  menu(ok and "  等待卫星回应  " .. labels[op] or "  发送失败")
   timeout = os.startTimer(op == "status" and 4 or 32)
 end
 
@@ -46,10 +50,10 @@ local function show(text)
     local mode, height, mass, charge, capacity, watts, light =
       data:match("^(%a+) ([%d.-]+) ([%d.]+) (%d+) (%d+) ([%d.]+) (%a+)$")
     if not light then return end
-    menu("  Connected to satellite")
-    line(14, "  " .. mode .. "   Altitude " .. height .. "   Mass " .. mass)
-    line(15, "  Battery  " .. charge .. " / " .. capacity .. " J")
-    line(16, "  Solar    " .. watts .. " W   " .. light, accent)
+    menu("  已连接卫星")
+    line(14, "  高度  " .. height .. "  质量 " .. mass .. "  " .. (mode == "orbit" and "绕行" or mode))
+    line(15, "  电量  " .. charge .. " / " .. capacity .. " J")
+    line(16, "  发电  " .. watts .. " W   " .. (light == "SUN" and "日照" or "阴影"), accent)
     if os.getComputerLabel() ~= "Lab linked" then os.setComputerLabel("Lab linked") end
   elseif code == "image" then
     local band, id, rows = data:match("^(%a+) (%d+) ([0-9a-f ]+)$")
@@ -63,7 +67,7 @@ local function show(text)
       term.blit((" "):rep(#row), row, row)
       y = y + 1
     end
-    line(19, "  " .. band .. " #" .. id .. "   Press any number for menu", accent)
+    line(19, "  " .. labels[band] .. " #" .. id .. "  右侧打印  数字键返回", accent)
     os.setComputerLabel("Lab photo")
   elseif code == "notice" or code == "error" then
     menu("  " .. data)
@@ -84,7 +88,7 @@ while true do
       menu()
     elseif a == "7" or a == "9" then
       pending = nil
-      menu(a == "7" and "  Local engine test" or "  Local gravity field")
+      menu(a == "7" and "  推进器测试" or "  重力测试")
       term.setCursorPos(3, 14)
       shell.run("rom/programs/orbits/" .. (a == "7" and "pulse" or "jump"))
     elseif buttons[a] then
@@ -95,7 +99,7 @@ while true do
     ask("status")
   elseif event == "timer" and a == timeout and pending then
     pending = nil
-    menu("  No reply. Press 1 to retry.")
+    menu("  无回应  按 1 重试")
   elseif event == "satcom_message" and a == down and b == up and pending and type(msg) == "string" then
     local seq, payload = msg:match("^(%d+) (.+)$")
     if seq == pending then
@@ -108,5 +112,5 @@ satcom.close(down)
 term.clear()
 term.setCursorPos(1, 1)
 term.setTextColor(colors.white)
-print("Try hello, pulse or edit pulse.")
-print("Run startup to return to Flight Lab.")
+print("试试 hello  pulse  edit pulse")
+print("运行 startup 返回飞行课")

@@ -9,6 +9,6 @@
     "SpaceItemMixin", "SpaceDragMixin", "SpaceInertiaMixin", "SpaceHookMixin",
     "SpaceBoatMixin", "SpaceCartMixin", "WaterSourceMixin", "WaterFlowMixin"
   ],
-  "client": ["SpaceFlightMixin"],
+  "client": ["SpaceFlightMixin", "TerminalWidgetMixin"],
   "injectors": { "defaultRequire": 1 }
 }

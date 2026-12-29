@@ -34,9 +34,11 @@ final class Fleet extends SavedData {
     private record Ship(UUID id, Vector3d lastPosition) {}
     private final Map<Integer, Ship> launched = new HashMap<>();
     private final FleetRoute[] routes;
+    private final boolean legacy;
 
-    private Fleet(long seed) {
-        routes = FleetRoute.plan(seed);
+    private Fleet(long seed, boolean legacy) {
+        this.legacy = legacy;
+        routes = legacy ? FleetRoute.legacy(seed) : FleetRoute.plan(seed);
     }
 
     static void register() {
@@ -44,12 +46,12 @@ final class Fleet extends SavedData {
     }
 
     static Fleet get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(new Factory<>(() -> new Fleet(level.getSeed()),
+        return level.getDataStorage().computeIfAbsent(new Factory<>(() -> new Fleet(level.getSeed(), false),
                 (tag, provider) -> load(level.getSeed(), tag), null), "sable_orbits_fleet");
     }
 
     private static Fleet load(long seed, CompoundTag tag) {
-        var fleet = new Fleet(seed);
+        var fleet = new Fleet(seed, !tag.contains("plan") || tag.getInt("plan") == 1);
         for (Tag entry : tag.getList("ships", Tag.TAG_COMPOUND)) {
             var data = (CompoundTag) entry;
             if (!data.hasUUID("id")) continue;
@@ -61,6 +63,7 @@ final class Fleet extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+        tag.putInt("plan", legacy ? 1 : 2);
         var list = new ListTag();
         launched.forEach((number, ship) -> {
             var data = new CompoundTag();
@@ -84,31 +87,35 @@ final class Fleet extends SavedData {
     }
 
     static void tick(ServerLevel level, ServerSubLevelContainer container, SolarSystem solar) {
-        if (level.getGameTime() % CADENCE != 0 || !ModList.get().isLoaded("computercraft")) return;
+        long tick = level.getGameTime();
+        if (tick % 4 != 0 || !ModList.get().isLoaded("computercraft")) return;
         var fleet = get(level);
         // A last fix lets /fleet find a parked ship without keeping its plot and computer loaded.
-        for (var ship : fleet.launched.values()) {
-            if (!(container.getSubLevel(ship.id) instanceof ServerSubLevel body) || body.isRemoved()) continue;
-            var p = body.logicalPose().position();
-            if (p.isFinite() && p.distanceSquared(ship.lastPosition) >= 1) {
-                ship.lastPosition.set(p);
-                fleet.setDirty();
+        if (tick % CADENCE == 0) {
+            for (var ship : fleet.launched.values()) {
+                if (!(container.getSubLevel(ship.id) instanceof ServerSubLevel body) || body.isRemoved()) continue;
+                var p = body.logicalPose().position();
+                if (p.isFinite() && p.distanceSquared(ship.lastPosition) >= 1) {
+                    ship.lastPosition.set(p);
+                    fleet.setDirty();
+                }
             }
         }
         if (level.players().isEmpty() || fleet.launched.size() >= fleet.routes.length) return;
         var centers = new EnumMap<Celestial, Vector3d>(Celestial.class);
         for (var route : fleet.routes) {
+            if (route.formation() == 0 && tick % CADENCE != 0) continue;
             if (fleet.launched.containsKey(route.number())) continue;
             Vector3d center = centers.computeIfAbsent(route.primary(), type -> {
                 var host = solar.find(container, type);
                 return host == null || host.getMassTracker().isInvalid() ? null : SableOrbits.center(host);
             });
             if (center == null) continue;
-            var p = route.offset(level.getGameTime()).add(center);
+            var p = route.offset(tick).add(center);
             for (var player : level.players()) {
-                if (p.distanceSquared(player.getX(), player.getY(), player.getZ()) > DISCOVERY_DISTANCE * DISCOVERY_DISTANCE) continue;
-                launch(level, container, solar, route.number());
-                return; // Never create a swarm of plots and computers in one tick.
+                double reach = route.formation() == 0 ? DISCOVERY_DISTANCE : DISCOVERY_DISTANCE + 60;
+                if (p.distanceSquared(player.getX(), player.getY(), player.getZ()) > reach * reach) continue;
+                if (launch(level, container, solar, route.number()) != null) return;
             }
         }
     }
@@ -134,7 +141,7 @@ final class Fleet extends SavedData {
         Pose3d pose = new Pose3d();
         pose.position().set(start);
         var body = (ServerSubLevel) container.allocateNewSubLevel(pose);
-        body.setName("Convoy " + number);
+        body.setName((route.formation() == 0 ? "Ship " : "Fleet ") + number);
         var data = new CompoundTag();
         data.putInt(NUMBER, number);
         body.setUserDataTag(data);
@@ -146,7 +153,9 @@ final class Fleet extends SavedData {
         pose.position().set(start);
         var physics = container.physicsSystem().getPipeline();
         physics.teleport(body, start, pose.orientation());
-        physics.addLinearAndAngularVelocity(body, physics.getLinearVelocity(host, new Vector3d()), new Vector3d());
+        var velocity = physics.getLinearVelocity(host, new Vector3d());
+        if (route.formation() != 0) velocity.add(route.tangent(level.getGameTime()));
+        physics.addLinearAndAngularVelocity(body, velocity, new Vector3d());
         body.updateLastPose();
         body.updateBoundingBox();
         body.forceUpdateGlobalBounds();
@@ -162,13 +171,14 @@ final class Fleet extends SavedData {
                         .executes(ctx -> view(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "number"))));
     }
 
-    private static int view(CommandSourceStack source, int number) throws CommandSyntaxException {
+    static int view(CommandSourceStack source, int number) throws CommandSyntaxException {
         var level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SableOrbits.SPACE));
         if (level == null) return 0;
         Fleet fleet = get(level);
         if (number == 0 || number > fleet.routes.length) {
-            source.sendSuccess(() -> Component.literal("Convoy: /sableorbit fleet 1.." + fleet.routes.length
-                    + " (" + fleet.launched.size() + " discovered)"), false);
+            int group = fleet.routes[fleet.routes.length - 1].formation();
+            source.sendSuccess(() -> Component.translatable("fleet.list", fleet.routes.length, fleet.launched.size()), false);
+            if (group != 0) source.sendSuccess(() -> Component.translatable("fleet.group", group, fleet.routes.length), false);
             return fleet.routes.length;
         }
         var player = source.getPlayerOrException();
@@ -179,14 +189,15 @@ final class Fleet extends SavedData {
         var body = launch(level, container, solar, number);
         var ship = fleet.launched.get(number);
         if (ship == null) {
-            source.sendFailure(Component.literal("Patrol lane occupied or primary unavailable. Try again later."));
+            source.sendFailure(Component.translatable("fleet.blocked"));
             return 0;
         }
         Vector3d p = body == null ? ship.lastPosition : body.logicalPose().position();
         player.teleportTo(level, p.x + 14, p.y + 7, p.z + 14, 135, 15);
         var route = fleet.routes[number - 1];
-        source.sendSuccess(() -> Component.literal("Convoy " + number + " / " + route.size() + " / "
-                + route.primary().id() + " / " + ship.id + (body == null ? " (last fix)" : "")), false);
+        var mission = Component.translatable("fleet." + route.mission().name().toLowerCase(java.util.Locale.ROOT));
+        source.sendSuccess(() -> Component.translatable("fleet.ship", number, route.size().name(), mission,
+                route.primary().id(), ship.id.toString(), body == null ? Component.translatable("fleet.last") : ""), false);
         return 1;
     }
 }

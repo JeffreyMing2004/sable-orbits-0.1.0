@@ -140,6 +140,11 @@ class FlightComputerTest {
             assertTrue(colors.add(pixel));
             assertEquals(48, photo.preview().getFirst().length());
             assertEquals(18, photo.preview().size());
+            assertEquals(160 * 90 * 3, photo.print().length);
+            int center = (45 * 160 + 80) * 3;
+            int rgb = (photo.print()[center] & 255) << 16 | (photo.print()[center + 1] & 255) << 8
+                    | (photo.print()[center + 2] & 255);
+            assertEquals(pixel & 0xffffff, rgb);
         }
         assertThrows(IllegalArgumentException.class, () -> frame(CameraFrame.Band.OPTICAL, 6145, 3456));
         assertThrows(IllegalArgumentException.class, () -> frame(CameraFrame.Band.OPTICAL, 6144, 3457));

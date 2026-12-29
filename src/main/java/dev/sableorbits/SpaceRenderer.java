@@ -239,7 +239,8 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         Entry from = previous.get(target.id());
         if (from == null || level.tickRateManager().isFrozen()) return target;
         return new Entry(target.id(), target.type(), from.center().lerp(target.center(), alpha, new Vector3d()),
-                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.side());
+                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.side(),
+                target.jets(), target.panels());
     }
 
     // Sable draws the fixed mounts and any player construction. Only the two cell
@@ -283,7 +284,8 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             int wing = parts.get(i).offset().getX();
             stack.pushPose();
             stack.translate(wing, SolarTracking.OFFSET, 0);
-            stack.mulPose(SolarTracking.orientation(sun, core, rotation, wing));
+            stack.mulPose(satelliteTarget.panels() == null ? SolarTracking.orientation(sun, core, rotation, wing)
+                    : satelliteTarget.panelRotation(sun, wing));
             stack.translate(-0.5f, -SolarTracking.HEIGHT, -0.5f);
             renderer.renderModel(stack.last(), buffers.getBuffer(layer), SableOrbits.PANEL.get().defaultBlockState(),
                     model, 1, 1, 1, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
@@ -448,7 +450,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                 transform.set(origin).translate(offset.getX(), offset.getY(), offset.getZ());
                 if (piece.block() == SableOrbits.PANEL.get()) {
                     transform.translate(0, SolarTracking.OFFSET, 0)
-                            .rotate(SolarTracking.orientation(sun, entry.center(), entry.rotation(), offset.getX()))
+                            .rotate(entry.panelRotation(sun, offset.getX()))
                             .scale(1, 0.12f, 0.875f);
                 }
                 transform.scale(0.5f);

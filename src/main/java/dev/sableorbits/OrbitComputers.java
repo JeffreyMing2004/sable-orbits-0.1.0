@@ -109,6 +109,47 @@ public final class OrbitComputers implements ILuaAPI {
                 "manufactured", f.owner != null, "consumed", power.consumed);
     }
 
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> panels() throws LuaException {
+        var flight = access().flight;
+        if (flight.owner == null) return Map.of("automatic", true);
+        var left = flight.panels.left();
+        var right = flight.panels.right();
+        return Map.of("automatic", false, "left", Map.of("pitch", left.pitch(), "tilt", left.tilt()),
+                "right", Map.of("pitch", right.pitch(), "tilt", right.tilt()));
+    }
+
+    @LuaFunction(mainThread = true)
+    public final void panel(IArguments args) throws LuaException {
+        var a = access();
+        if (a.flight.owner == null) throw new LuaException("自然卫星自动追日");
+        String side = args.getString(0);
+        if (!side.equals("left") && !side.equals("right") && !side.equals("both"))
+            throw new LuaException("请选择 left、right 或 both");
+
+        SolarTracking.Angles left, right;
+        if ("sun".equals(args.get(1))) {
+            // Sample once. The panels keep these local angles until Lua issues another command.
+            var sun = a.solar.sun(a.container);
+            if (sun == null) throw new LuaException("无法定位太阳");
+            var pose = a.body.logicalPose();
+            var direction = SableOrbits.center(sun).sub(Celestial.center(a.body, pose, 1));
+            pose.orientation().transformInverse(direction);
+            left = SolarTracking.aim(direction.add(1, -SolarTracking.OFFSET, 0, new Vector3d()));
+            right = SolarTracking.aim(direction.add(-1, -SolarTracking.OFFSET, 0, new Vector3d()));
+        } else {
+            double pitch = args.getFiniteDouble(1);
+            double tilt = args.optFiniteDouble(2, 0);
+            if (Math.abs(pitch) > 180 || Math.abs(tilt) > 90)
+                throw new LuaException("俯仰角范围 -180 到 180，倾角范围 -90 到 90");
+            left = right = new SolarTracking.Angles((float) pitch, (float) tilt);
+        }
+        if (side.equals("left")) right = a.flight.panels.right();
+        if (side.equals("right")) left = a.flight.panels.left();
+        a.flight.panels = new SolarTracking.Panels(left, right);
+        a.flight.dirty();
+    }
+
     // Report commanded geometry separately from measured motion, especially during transfer.
     @LuaFunction(mainThread = true)
     public final Map<String, Object> plan() throws LuaException {

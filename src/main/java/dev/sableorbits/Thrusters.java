@@ -66,6 +66,7 @@ final class Thrusters {
                     output.accept(GENERATOR.get());
                     output.accept(Workshop.FABRICATOR.get());
                     output.accept(Workshop.KIT.get());
+                    output.accept(PhotoPrinter.BLOCK.get());
                 }).build());
         TABS.register(bus);
     }

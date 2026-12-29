@@ -98,6 +98,7 @@ public final class SableOrbits {
         SatelliteSounds.EVENTS.register(modBus);
         Thrusters.register(modBus);
         FleetDrive.register(modBus);
+        PhotoPrinter.register(modBus);
         Workshop.register(modBus);
         COMPUTERS = net.neoforged.fml.ModList.get().isLoaded("computercraft");
         if (COMPUTERS) {
@@ -133,7 +134,7 @@ public final class SableOrbits {
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
         // Both ends derive preset geometry and prediction constants from the same scale.
-        var registrar = event.registrar("13");
+        var registrar = event.registrar("14");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
@@ -320,7 +321,7 @@ public final class SableOrbits {
         return 1;
     }
 
-    private int viewBody(CommandSourceStack source, Celestial type) throws CommandSyntaxException {
+    static int viewBody(CommandSourceStack source, Celestial type) throws CommandSyntaxException {
         var player = source.getPlayerOrException();
         ServerLevel level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SPACE));
         if (level == null) return fail(source, "Space is unavailable.");

@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -41,14 +42,19 @@ public final class FleetComputer implements ILuaAPI {
     static void boot(ServerSubLevel body, FleetRoute route) {
         var at = body.getPlot().getCenterBlock();
         if (!(body.getLevel().getBlockEntity(at) instanceof AbstractComputerBlockEntity block)) return;
-        block.setLabel("Convoy " + route.number());
+        block.setLabel((route.formation() == 0 ? "Ship " : "Fleet ") + route.number());
         var computer = block.createServerComputer();
         try (var code = FleetComputer.class.getResourceAsStream("/dev/sableorbits/pilot.lua")) {
             if (code == null) throw new IOException("Missing pilot.lua");
             var disk = computer.createRootMount();
             if (disk.exists("startup.lua")) throw new IOException("Refusing to replace existing startup.lua");
             String config = "local avoid = " + route.avoids() + "\nlocal gain = "
-                    + (0.5 + route.speed() * 0.35) + "\n";
+                    + (route.formation() == 0 ? 0.5 + route.speed() * 0.2 : 0.8) + "\n"
+                    + "local mission = \"" + route.mission().name().toLowerCase(Locale.ROOT) + "\"\n"
+                    + "local speed = " + route.speed() + "\n"
+                    + "local ports = {\"" + route.primary().id() + "\""
+                    + (route.second() == null ? "" : ", \"" + route.second().id() + "\"") + "}\n"
+                    + "local dwell = " + route.dwell() + "\n";
             ByteBuffer source = StandardCharsets.UTF_8.encode(config + new String(code.readAllBytes(), StandardCharsets.UTF_8));
             try (var file = disk.openFile("startup.lua", Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE))) {
                 while (source.hasRemaining()) file.write(source);
@@ -98,17 +104,27 @@ public final class FleetComputer implements ILuaAPI {
         var level = computer.getLevel();
         var container = SubLevelContainer.getContainer(level);
         var solar = SableOrbits.system(level, container);
-        var primary = solar.find(container, a.route.primary());
+        var route = a.route;
+        String name = args.optString(1, route.primary().id());
+        Celestial port;
+        try {
+            port = Celestial.byId(name);
+        } catch (IllegalArgumentException e) {
+            throw new LuaException("Unknown destination: " + name);
+        }
+        String mode = args.optString(2, "orbit");
+        var primary = solar.find(container, port);
         if (primary == null || primary.getMassTracker().isInvalid()) throw new LuaException("Patrol primary unavailable");
         var physics = container.physicsSystem().getPipeline();
         var center = SableOrbits.center(a.body);
         var motion = physics.getLinearVelocity(a.body, new Vector3d());
         var escape = new Vector3d();
-        if (args.optBoolean(0, a.route.avoids())) {
+        if (args.optBoolean(0, route.avoids())) {
             var sweep = new Proximity();
             sweep.reset(center, motion, a.route.size().halfLength + 3);
             for (var other : container.getAllSubLevels()) {
                 if (other == a.body || other.isRemoved() || other.getMassTracker().isInvalid()) continue;
+                if (mode.equals("impact") && other == primary) continue;
                 if (center.distanceSquared(other.logicalPose().position()) > 160 * 160) continue;
                 var contact = solar.contact(container, other.getUniqueId());
                 if (contact != null) sweep.check(contact.id(), contact.center(), contact.velocity(), contact.radius());
@@ -116,11 +132,33 @@ public final class FleetComputer implements ILuaAPI {
             escape.set(sweep.escape);
         }
         long tick = level.getGameTime();
-        var target = a.route.offset(tick).add(SableOrbits.center(primary));
-        var velocity = a.route.tangent(tick).add(physics.getLinearVelocity(primary, new Vector3d()));
-        return Map.of("number", a.route.number(), "size", a.route.size().name(), "primary", a.route.primary().id(),
-                "position", xyz(center), "velocity", xyz(motion), "target", xyz(target),
-                "targetVelocity", xyz(velocity), "escape", xyz(escape), "mass", a.body.getMassTracker().getMass());
+        var target = SableOrbits.center(primary);
+        var velocity = physics.getLinearVelocity(primary, new Vector3d());
+        double cruise = args.optFiniteDouble(4, route.speed());
+        if (cruise <= 0 || cruise > 48) throw new LuaException("速度须大于 0 且不超过 48");
+        double angle = args.optFiniteDouble(3, route.angle(tick, cruise));
+        if (mode.equals("transfer")) {
+            // Approach the near side of the destination orbit, then join it at the arrival angle.
+            var relative = center.sub(target, new Vector3d()).rotateX(-route.tilt());
+            angle = Math.atan2(relative.z, relative.x);
+            target.add(route.offsetAt(angle));
+        } else if (!mode.equals("impact")) {
+            target.add(route.offsetAt(angle));
+            velocity.add(route.tangentAt(angle, cruise));
+        }
+        var fix = new LinkedHashMap<String, Object>();
+        fix.put("number", route.number());
+        fix.put("size", route.size().name());
+        fix.put("primary", port.id());
+        fix.put("position", xyz(center));
+        fix.put("velocity", xyz(motion));
+        fix.put("target", xyz(target));
+        fix.put("targetVelocity", xyz(velocity));
+        fix.put("escape", xyz(escape));
+        fix.put("mass", a.body.getMassTracker().getMass());
+        fix.put("angle", angle);
+        fix.put("rate", route.direction() * cruise / route.radius());
+        return fix;
     }
 
     /** Launch records, independent of subsequent changes to the crew or startup program. */
@@ -129,10 +167,16 @@ public final class FleetComputer implements ILuaAPI {
         Access a = access();
         var data = a.body.getUserDataTag();
         String pilot = data.hasUUID(FleetHull.PILOT) ? data.getUUID(FleetHull.PILOT).toString() : "";
-        return Map.of("ship", a.body.getUniqueId().toString(), "pilot", pilot,
+        var result = new LinkedHashMap<String, Object>(Map.of("ship", a.body.getUniqueId().toString(), "pilot", pilot,
                 "number", a.route.number(), "size", a.route.size().name(), "primary", a.route.primary().id(),
                 "radius", a.route.radius(), "speed", a.route.speed(), "phase", Math.toDegrees(a.route.phase()),
-                "tilt", Math.toDegrees(a.route.tilt()), "avoid", a.route.avoids());
+                "tilt", Math.toDegrees(a.route.tilt()), "avoid", a.route.avoids()));
+        result.put("mission", a.route.mission().name().toLowerCase(Locale.ROOT));
+        result.put("direction", a.route.direction());
+        result.put("weave", a.route.weave());
+        result.put("formation", a.route.formation());
+        if (a.route.second() != null) result.put("second", a.route.second().id());
+        return result;
     }
 
     @LuaFunction(mainThread = true)

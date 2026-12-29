@@ -34,8 +34,19 @@ final class WorkshopTest {
         h.assertTrue(level.getBlockState(core).is(Workshop.CORE.get()) && flight.target == null, "Blank kit");
         h.runAfterDelay(12, () -> {
             h.assertTrue(flight.jets() == 0 && "coast".equals(flight.mission), "No computer but kit fired");
+            h.assertTrue(flight.panels.equals(SolarTracking.REST), "Uncommanded panel rotation");
             var computer = ComputerTest.boot(level, core.south(), """
                     assert(orbit.isOnboard() and orbit.power().manufactured, "wrong spacecraft")
+                    local panels = orbit.panels()
+                    assert(not panels.automatic and panels.left.pitch == 0 and panels.right.tilt == 0, "panel defaults")
+                    orbit.panel("left", 45, -20)
+                    assert(orbit.panels().left.pitch == 45 and orbit.panels().right.pitch == 0, "independent wings")
+                    assert(not pcall(orbit.panel, "both", 0, 91), "invalid tilt")
+                    orbit.panel("both", "sun")
+                    local aim = orbit.panels()
+                    sleep(0.5)
+                    assert(orbit.panels().left.pitch == aim.left.pitch, "unexpected auto tracking")
+                    assert(orbit.power().generated > 0, "no power facing the sun")
                     assert(orbit.relative("earth").distance > 0)
                     local before = orbit.power()
                     local id = orbit.capture("depth",6144,3456)
@@ -58,6 +69,16 @@ final class WorkshopTest {
                         + " panels=" + flight.power.panels + " used=" + flight.power.consumed);
                 h.assertTrue("pass".equals(computer.getLabel()) && flight.radius == 60
                         && solar.flight.radius == 36, "User satellite controller or isolation");
+                var saved = flight.save(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
+                h.assertTrue(Satellite.load(saved, level.registryAccess()).panels.equals(flight.panels), "Panel save");
+                var snapshot = solar.snapshot(container);
+                var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), level.registryAccess());
+                try {
+                    SystemSnapshot.CODEC.encode(buf, snapshot);
+                    h.assertTrue(SystemSnapshot.CODEC.decode(buf).equals(snapshot), "Panel snapshot");
+                } finally {
+                    buf.release();
+                }
                 var source = solar.find(container, Celestial.SATELLITE);
                 var opposite = SableOrbits.center(solar.find(container, Celestial.EARTH)).mul(2).sub(SableOrbits.center(source));
                 var receiver = new Vec3(opposite.x, opposite.y, opposite.z);

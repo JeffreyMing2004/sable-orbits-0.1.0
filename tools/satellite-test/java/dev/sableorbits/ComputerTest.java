@@ -34,21 +34,26 @@ final class ComputerTest {
     static void run(GameTestHelper h, ServerLevel space, BlockPos anchor) {
         var onboard = boot(space, anchor.south(), """
                 assert(orbit.isOnboard(), "onboard")
+                assert(orbit.panels().automatic and not pcall(orbit.panel, "both", 90), "natural panels")
                 assert(sublevel and fs.exists("rom/programs/orbits/survey.lua"), "CC Sable or ROM missing")
                 assert(orbit.telemetry().mass > 12, "mass")
                 assert(orbit.inspect("earth").distance > 0)
                 satcom.open(50)
+                print("listening")
                 local _,ch,reply,message = os.pullEvent("satcom_message")
                 assert(ch==50 and message=="ping", "bad uplink")
+                print("got ping")
                 orbit.attitude("track","earth")
                 local id=orbit.capture("optical",128,72)
                 repeat sleep(0.1) until orbit.photo(id).progress==100
                 assert(orbit.readPhoto(id,1):sub(2,4)=="PNG","photo")
                 satcom.transmit(reply,50,"pong")
+                print("sent pong")
                 while true do
                   local _,ch,reply,msg,link = os.pullEvent("satcom_message")
                   if link=="modem" then
                     satcom.transmit(reply,50,msg)
+                    print("sent modem")
                     return
                   end
                 end
@@ -79,6 +84,7 @@ final class ComputerTest {
                 local modem = peripheral.find("modem")
                 if not modem then sleep(0.5) modem = assert(peripheral.find("modem"), "modem missing") end
                 modem.open(52)
+                print("sending ping")
                 local blob = ""
                 for i=0,255 do blob=blob..string.char(i) end
                 while true do
@@ -88,6 +94,7 @@ final class ComputerTest {
                     local ev,ch,reply,message = os.pullEvent()
                     if ev=="satcom_message" and message=="pong" then
                       modem.transmit(50,52,blob)
+                      print("sent modem")
                       local _,side,channel,reply,bytes = os.pullEvent("modem_message")
                       assert(channel==52 and reply==50 and bytes==blob, "modem bytes")
                       return
@@ -100,6 +107,15 @@ final class ComputerTest {
                 .setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, net.minecraft.core.Direction.DOWN));
         h.runAfterDelay(220, () -> {
             System.out.println("SABLE_CC_TEST onboard=" + onboard.getLabel() + " ground=" + ground.getLabel());
+            if (onboard.getLabel() == null || ground.getLabel() == null) {
+                for (var pc : new ServerComputer[]{onboard, ground}) {
+                    var screen = pc.getTerminalState().create();
+                    for (int row = 0; row < screen.getHeight(); row++) {
+                        var line = screen.getLine(row).toString().trim();
+                        if (!line.isEmpty()) System.out.println("CC_TEST " + pc.getID() + " " + line);
+                    }
+                }
+            }
             h.assertTrue("pass".equals(onboard.getLabel()) && "pass".equals(ground.getLabel()), "CC integration");
         });
     }

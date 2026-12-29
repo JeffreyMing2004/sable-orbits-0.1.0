@@ -1,10 +1,12 @@
 // Opt-in GameTest harness. The vanilla GameTest server builds only the flat
 // preset, so the test resources add the Space dimension to that preset.
 allprojects {
+    // Keep the test-only flat preset and GameTest classes out of the release build.
+    layout.buildDirectory = 'build/satellite-tests'
     afterEvaluate {
         sourceSets.main.java.srcDir 'tools/satellite-test/java'
         sourceSets.main.resources.srcDir 'tools/satellite-test/resources'
-        neoForge.runs.server.gameDirectory.set(layout.buildDirectory.dir(project.hasProperty('cc') ? 'satellite-test-cc' : 'satellite-test-run'))
+        neoForge.runs.server.gameDirectory.set(layout.projectDirectory.dir(project.hasProperty('cc') ? 'build/satellite-test-cc' : 'build/satellite-test-run'))
         neoForge.runs.server.systemProperty 'neoforge.gameTestServer', 'true'
         neoForge.runs.server.systemProperty 'neoforge.enabledGameTestNamespaces', 'minecraft'
     }

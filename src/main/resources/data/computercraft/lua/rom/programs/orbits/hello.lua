@@ -1,6 +1,6 @@
--- The two lines beginning with -- are comments.
--- Try replacing "Pilot" with your name!
+-- 以 -- 开头的是注释
+-- 把 "Pilot" 改成你的名字
 local name = "Pilot"
-print("Hello, " .. name)
-print("My computer number is", os.getComputerID())
-print("Am I on a satellite?", orbit.isOnboard())
+print("你好 " .. name)
+print("电脑编号", os.getComputerID())
+print("在卫星上", orbit.isOnboard() and "是" or "否")

@@ -13,7 +13,8 @@ import java.util.List;
 final class CameraFrame {
     enum Band { OPTICAL, INFRARED, ULTRAVIOLET, DEPTH }
     record Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star) {}
-    record Photo(byte[] png, List<String> preview) {}
+    record Photo(byte[] png, List<String> preview, byte[] print) {}
+    static final int PRINT_WIDTH = 160, PRINT_HEIGHT = 90;
     private static final int STRIPE = 64;
     private static final int[] PALETTE = {
             0xf0f0f0, 0xf2b233, 0xe57fd8, 0x99b2f2, 0xdede6c, 0x7fcc19, 0xf2b2cc, 0x4c4c4c,
@@ -73,6 +74,7 @@ final class CameraFrame {
         int[] rgb = new int[width * STRIPE];
         float[] depth = new float[width * STRIPE];
         var preview = new ArrayList<String>();
+        byte[] print = new byte[PRINT_WIDTH * PRINT_HEIGHT * 3];
         try (var output = new PngWriter(width, height)) {
             for (int y = 0; y < height; y += STRIPE) {
                 Arrays.fill(rgb, 0);
@@ -80,9 +82,10 @@ final class CameraFrame {
                 for (var face : faces) if (face.top < y + STRIPE && face.bottom > y) face.draw(y, rgb, depth);
                 for (int row = 0; row < STRIPE && y + row < height; row++) output.writeRow(rgb, row * width);
                 preview(rgb, y, preview);
+                samplePrint(rgb, y, print);
                 progress = Math.min(99, (y + STRIPE) * 100 / height);
             }
-            return new Photo(output.finish(), List.copyOf(preview));
+            return new Photo(output.finish(), List.copyOf(preview), print);
         }
     }
 
@@ -185,6 +188,24 @@ final class CameraFrame {
             }
             case DEPTH -> (int) Math.max(1, 255 - 23 * Math.log1p(t * Math.sqrt(1 + x * x + y * y))) * 0x010101;
         };
+    }
+
+    // Sample the original colours as each stripe is rendered, including for 6K exposures.
+    private void samplePrint(int[] rgb, int stripe, byte[] print) {
+        double scale = Math.min((double) PRINT_WIDTH / width, (double) PRINT_HEIGHT / height);
+        int w = Math.max(1, (int) Math.round(width * scale));
+        int h = Math.max(1, (int) Math.round(height * scale));
+        for (int y = 0; y < h; y++) {
+            int row = (2 * y + 1) * height / (2 * h) - stripe;
+            if (row < 0 || row >= STRIPE) continue;
+            int pixel = ((y + (PRINT_HEIGHT - h) / 2) * PRINT_WIDTH + (PRINT_WIDTH - w) / 2) * 3;
+            for (int x = 0; x < w; x++) {
+                int color = rgb[row * width + (2 * x + 1) * width / (2 * w)];
+                print[pixel++] = (byte) (color >> 16);
+                print[pixel++] = (byte) (color >> 8);
+                print[pixel++] = (byte) color;
+            }
+        }
     }
 
     private void preview(int[] rgb, int stripe, List<String> rows) {

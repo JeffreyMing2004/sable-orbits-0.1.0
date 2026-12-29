@@ -8,6 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class SolarTrackingTest {
     @Test
+    void fixedPanelsOnlyCollectLightOnTheirFrontFace() {
+        var sun = new Vector3d(0, 0, 100);
+        assertEquals(0, SolarTracking.FLAT.incidence(sun));
+        assertEquals(1, new SolarTracking.Angles(90, 0).incidence(sun), 1e-9);
+        assertEquals(0, new SolarTracking.Angles(-90, 0).incidence(sun));
+        assertEquals(0.5, new SolarTracking.Angles(30, 0).incidence(sun), 1e-9);
+        var angled = new Vector3d(12, -7, 62);
+        assertEquals(1, SolarTracking.aim(angled).incidence(angled), 1e-12);
+    }
+
+    @Test
     void bothWingsTrackFromTheirOwnPivotsOnRotatingCraft() {
         Vector3d core = new Vector3d(12000, 181, -5000);
         for (int step = 0; step < 360; step++) {

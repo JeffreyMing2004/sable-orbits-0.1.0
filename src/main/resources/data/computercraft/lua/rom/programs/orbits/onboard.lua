@@ -1,9 +1,9 @@
 -- On the satellite, write /uplink.lua yourself. Nothing listens at boot.
 -- It must return a function (channel, reply, token, action, arguments, link)
 -- returning true only for commands you wish to expose. Radio is public!
-assert(orbit.isOnboard(), "Install the computer on the satellite")
+assert(orbit.isOnboard(), "请把电脑装到卫星上")
 local authorize = assert(loadfile("/uplink.lua"))()
-assert(type(authorize) == "function", "Write /uplink.lua first")
+assert(type(authorize) == "function", "请先编写 /uplink.lua")
 local channel = tonumber(...) or 4815
 local commands = {
   status = orbit.telemetry, inspect = orbit.inspect,
@@ -28,7 +28,7 @@ local function process(ch, reply, text, link)
   satcom.transmit(reply, ch, id .. (ok and " ok " or " err ") .. tostring(data))
 end
 satcom.open(channel)
-print("Listening on " .. channel)
+print("监听频道 " .. channel)
 while true do
   local _, ch, reply, text, link = os.pullEventRaw()
   if _ == "terminate" then satcom.close(channel) return end

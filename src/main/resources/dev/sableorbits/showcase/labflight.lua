@@ -1,7 +1,7 @@
 -- Demonstration receiver for the bundled single-player Flight Lab ONLY.
 -- It accepts five fixed tasks plus snapshots, never Lua or arbitrary parameters.
 -- Do not copy this public radio protocol to a shared server.
-if not orbit.isOnboard() then error("Install this computer on the satellite") end
+if not orbit.isOnboard() then error("请将电脑装到卫星上") end
 local up, down = 42601, 42602
 local bands = {optical=true, infrared=true, ultraviolet=true, depth=true}
 local function status()
@@ -23,14 +23,14 @@ local function picture(band)
   orbit.attitude("track", "earth")
   local limit = os.clock() + 18
   repeat sleep(0.25) until aligned() or os.clock() > limit
-  if not aligned() then return "error Camera still turning" end
+  if not aligned() then return "error 镜头仍在转动" end
   local id = orbit.capture(band, 320, 180, 62)
   local info
   repeat
     sleep(0.2)
     info = orbit.photo(id)
   until info.progress == 100 or os.clock() > limit + 10
-  if info.progress < 100 then return "error Exposure busy" end
+  if info.progress < 100 then return "error 曝光尚未完成" end
   return "image " .. band .. " " .. id .. " " .. table.concat(info.preview, " ")
 end
 
@@ -39,22 +39,22 @@ local function perform(op)
   if op == "ellipse" then
     orbit.setOrbit("earth", 42, 0, 18, 0, 0.1)
     orbit.attitude("track", "earth")
-    return "notice Orbit 42 / tilt 18 / tracking Earth"
+    return "notice 半长轴 42  倾角 18  跟踪地球"
   end
   if op == "reset" then
     orbit.setOrbit("earth", 32, 0)
     orbit.attitude("level")
     orbit.setAvoidance(true)
-    return "notice Orbit 32 / level / avoidance on"
+    return "notice 圆轨道 32  调平  避障开启"
   end
   if bands[op] then return picture(op) end
 end
 
 satcom.open(up)
 os.setComputerLabel("Lab satellite")
-print("Flight Lab   |   Earth mission")
-print("Hold Ctrl+T to stop the demonstration.")
-print("In the shell try first, battery, aim.")
+print("飞行课  地球任务")
+print("按住 Ctrl+T 结束接收")
+print("试试 first  battery  aim")
 while true do
   local event, ch, reply, msg = os.pullEventRaw()
   if event == "terminate" then satcom.close(up) return end
@@ -64,10 +64,10 @@ while true do
       local ok, response = pcall(perform, op)
       if not ok then
         printError(response)
-        response = "error Command failed. Check battery or lens."
+        response = "error 请检查电量和镜头"
       end
       if response then
-        print(op)
+        print("已执行 " .. op)
         pcall(satcom.transmit, down, up, nonce .. " " .. response)
       end
     end
