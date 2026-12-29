@@ -27,6 +27,8 @@ final class Thrusters {
     static final DeferredBlock<ThrusterBlock> CREATIVE = BLOCKS.register("creative_thruster", ThrusterBlock::new);
     static final Supplier<BlockEntityType<ThrusterEntity>> ENTITY = ENTITIES.register("thruster",
             () -> BlockEntityType.Builder.of(ThrusterEntity::new, LAVA.get(), CREATIVE.get()).build(null));
+    static final Supplier<MenuType<SatelliteMenu>> SATELLITE_MENU = MENUS.register("satellite",
+            () -> new MenuType<>(SatelliteMenu::new, FeatureFlags.DEFAULT_FLAGS));
     static final Supplier<MenuType<ThrusterMenu>> MENU = MENUS.register("thruster",
             () -> new MenuType<>(ThrusterMenu::new, FeatureFlags.DEFAULT_FLAGS));
 

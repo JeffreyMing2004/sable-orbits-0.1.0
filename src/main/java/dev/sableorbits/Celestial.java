@@ -51,7 +51,8 @@ enum Celestial {
     DIMORPHOS(0, DIDYMOS, 8, 30, 170, 0.025),
     VESTA(0, 2.362, 0.0889, 7.14, 276, 254, 103.8),
     ARROKOTH(0, 44.58, 0.044, 2.45, 281, 340, 159),
-    WATER(-1);
+    WATER(-1),
+    SATELLITE(0);
 
     static final int ATLAS_ROWS = KUIPER.ordinal();
     static final double AU = 250 * OrbitMath.DISTANCE_SCALE;
@@ -136,7 +137,7 @@ enum Celestial {
     }
 
     boolean namedAsteroid() {
-        return side == 0 && !fragment();
+        return side == 0 && this != SATELLITE && !fragment();
     }
 
     // Keep satellite orbits bound and Mercury/Venus L1 and L2 outside the enlarged cubes.

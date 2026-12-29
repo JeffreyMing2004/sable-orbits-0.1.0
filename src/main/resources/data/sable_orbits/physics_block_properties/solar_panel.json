@@ -1,0 +1,7 @@
+{
+  "selector": "sable_orbits:solar_panel",
+  "priority": 2000,
+  "properties": {
+    "sable:mass": 2
+  }
+}

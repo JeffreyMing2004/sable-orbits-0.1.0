@@ -65,6 +65,7 @@ final class Gravity {
     void step(List<ServerSubLevel> bodies, PhysicsPipeline pipeline, SolarSystem solar) {
         List<Node> nodes = new ArrayList<>(bodies.size());
         List<ServerSubLevel> fragments = new ArrayList<>();
+        Node satellite = null;
         for (ServerSubLevel body : bodies) {
             if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
             double mass = body.getMassTracker().getMass();
@@ -74,7 +75,10 @@ final class Gravity {
                 fragments.add(body);
             } else {
                 Vector3d center = SableOrbits.center(body);
-                if (center.isFinite()) nodes.add(new Node(body, mass, center, type));
+                if (!center.isFinite()) continue;
+                Node node = new Node(body, mass, center, type);
+                nodes.add(node);
+                if (type == Celestial.SATELLITE) satellite = node;
             }
         }
         if (nodes.size() <= DIRECT_LIMIT) {
@@ -108,6 +112,9 @@ final class Gravity {
                 host.impulse.add(delta);
                 neighbor.impulse.sub(delta);
             }
+        }
+        if (satellite != null) {
+            solar.guide(satellite.body, satellite.center, satellite.mass, satellite.impulse, pipeline, dt);
         }
         for (Node node : nodes) {
             apply(node.body, node.impulse, node.mass, pipeline, solar);

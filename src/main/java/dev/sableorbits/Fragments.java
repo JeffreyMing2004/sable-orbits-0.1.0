@@ -184,7 +184,15 @@ final class Fragments {
         }
     }
 
+    // Resolve registered blocks only after registration, on first use.
+    private static final class SatelliteModel {
+        static final List<Piece> PARTS = List.of(new Piece(BlockPos.ZERO, SableOrbits.SATELLITE.get()),
+                new Piece(BlockPos.ZERO.west(), SableOrbits.PANEL.get()),
+                new Piece(BlockPos.ZERO.east(), SableOrbits.PANEL.get()));
+    }
+
     static List<Piece> shape(Celestial type, UUID id) {
+        if (type == Celestial.SATELLITE) return SatelliteModel.PARTS;
         if (type.namedAsteroid()) return FIXED.get(type);
         int variant = Math.floorMod(id.hashCode(), VARIANTS);
         return switch (type) {

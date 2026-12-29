@@ -76,6 +76,8 @@ public final class SableOrbits {
     static final DeferredBlock<SurfaceBlock> MANTLE = BLOCKS.register("mantle", () -> new SurfaceBlock(0));
     static final DeferredBlock<SurfaceBlock> CRUST = BLOCKS.register("crust", () -> new SurfaceBlock(0));
     static final DeferredBlock<SurfaceBlock> DEBRIS = BLOCKS.register("debris", () -> new SurfaceBlock(0));
+    static final DeferredBlock<SatelliteBlock> SATELLITE = BLOCKS.register("satellite", () -> new SatelliteBlock(false));
+    static final DeferredBlock<SatelliteBlock> PANEL = BLOCKS.register("solar_panel", () -> new SatelliteBlock(true));
     private static final DeferredBlock<SunlightBlock> SUNLIGHT = BLOCKS.register("sunlight", SunlightBlock::new);
     static final SubLevelLoadingTicketType<String> ORBIT = SubLevelLoadingTicketType.create(
             ResourceLocation.fromNamespaceAndPath(ID, "orbit"), Codec.STRING);
@@ -86,11 +88,12 @@ public final class SableOrbits {
     private final SubLevelLoadingTicketType<Unit> pin =
             SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath(ID, "pin"), Unit.CODEC);
     private final Map<ServerLevel, Demo> demos = new WeakHashMap<>();
-    private final Map<ServerLevel, SolarSystem> systems = new WeakHashMap<>();
+    private static final Map<ServerLevel, SolarSystem> systems = new WeakHashMap<>();
     private final Map<ServerPlayer, Long> lastOrbitRequest = new WeakHashMap<>();
 
     public SableOrbits(IEventBus modBus) {
         BLOCKS.register(modBus);
+        SatelliteSounds.EVENTS.register(modBus);
         Thrusters.register(modBus);
         modBus.addListener(this::registerPackets);
         NeoForge.EVENT_BUS.register(this);
@@ -107,7 +110,7 @@ public final class SableOrbits {
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
         // Both ends derive preset geometry and prediction constants from the same scale.
-        var registrar = event.registrar("10");
+        var registrar = event.registrar("11");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
@@ -125,7 +128,7 @@ public final class SableOrbits {
         });
     }
 
-    private SolarSystem system(ServerLevel level, ServerSubLevelContainer container) {
+    static SolarSystem system(ServerLevel level, ServerSubLevelContainer container) {
         return systems.computeIfAbsent(level, ignored -> new SolarSystem(container));
     }
 
@@ -167,7 +170,8 @@ public final class SableOrbits {
         for (Celestial type : Celestial.values()) {
             if (type.fragment()) continue;
             var body = Commands.literal(type.id()).executes(ctx -> viewBody(ctx.getSource(), type));
-            if (type.primary == null && type != Celestial.SUN && type != Celestial.WATER && !type.namedAsteroid()) {
+            if (type.primary == null && type != Celestial.SUN && type != Celestial.WATER
+                    && type != Celestial.SATELLITE && !type.namedAsteroid()) {
                 lagrange.then(Commands.literal(type.id()).executes(ctx -> lagrange(ctx.getSource(), type, null)));
                 for (Lagrange point : Lagrange.values()) {
                     body.then(Commands.literal(point.id()).executes(ctx -> lagrange(ctx.getSource(), type, point)));
@@ -310,7 +314,10 @@ public final class SableOrbits {
                 case WATER -> 1.5;
                 default -> 7;
             });
-            if (type.namedAsteroid()) {
+            if (type == Celestial.SATELLITE) {
+                distance = 5;
+                yaw = Math.toRadians(24);
+            } else if (type.namedAsteroid()) {
                 distance = type == Celestial.DIMORPHOS ? 8 : 14;
                 // Look across the long axis to reveal the neck or the binary separation.
                 Vector3f normal = entry.rotation().transformPositiveZ(new Vector3f());

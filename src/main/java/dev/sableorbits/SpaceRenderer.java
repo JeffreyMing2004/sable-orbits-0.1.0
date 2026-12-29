@@ -16,7 +16,10 @@ import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.material.FogType;
 import net.neoforged.api.distmarker.Dist;
@@ -62,6 +65,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final Map<UUID, Entry> previous = new HashMap<>();
     private static List<Entry> current = List.of();
     private static long received;
+    private static long nextJetSound;
     private static long nextRequest;
     private static OrbitFrame lastFrame;
     private static CompletableFuture<List<OrbitPrediction.Path>> prediction;
@@ -81,7 +85,10 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     static void receive(SystemSnapshot packet) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(SableOrbits.SPACE)) return;
-        if (level != world.get()) clearPredictions();
+        if (level != world.get()) {
+            clearPredictions();
+            nextJetSound = 0;
+        }
         previous.clear();
         if (level == world.get() && !level.tickRateManager().isFrozen()) {
             for (Entry entry : current) previous.put(entry.id(), entry);
@@ -89,6 +96,36 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         world = new WeakReference<>(level);
         current = packet.entries();
         received = level.getGameTime();
+        if (!level.tickRateManager().isFrozen()) {
+            for (Entry entry : current) {
+                if (entry.type() == SATELLITE) exhaust(level, entry);
+            }
+        }
+    }
+
+    // Emit locally at the snapshot cadence instead of sending individual particle packets.
+    private static void exhaust(ClientLevel level, Entry entry) {
+        var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        var center = entry.center();
+        if ((entry.pieces() & 1) == 0 || center.distanceSquared(camera.x, camera.y, camera.z) > 48 * 48) return;
+        // One spatial hiss for a group of jets, with a cooldown even during long burns.
+        if (entry.jets() != 0 && received >= nextJetSound && center.distanceSquared(camera.x, camera.y, camera.z) < 256) {
+            level.playLocalSound(center.x, center.y, center.z, SatelliteSounds.JET.get(), SoundSource.BLOCKS,
+                    0.18f, 0.94f + level.random.nextFloat() * 0.12f, false);
+            nextJetSound = received + 48 + level.random.nextInt(32);
+        }
+        for (Direction face : Direction.values()) {
+            boolean firing = (entry.jets() & 1 << face.ordinal()) != 0;
+            // A balanced pair vents briefly at idle. The opposite impulses cancel.
+            if (!firing && received / 4 % 15 != 5 * face.getAxis().ordinal()) continue;
+            float y = face.getAxis() == Direction.Axis.X ? 3 / 16f : 0;
+            var axis = new Vector3f(face.getStepX(), face.getStepY(), face.getStepZ());
+            var offset = new Vector3f(0, y, 0).fma(0.53f, axis);
+            entry.rotation().transform(offset);
+            entry.rotation().transform(axis).mul(firing ? 0.14f : 0.045f);
+            level.addParticle(firing ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.POOF,
+                    center.x + offset.x, center.y + offset.y, center.z + offset.z, axis.x, axis.y, axis.z);
+        }
     }
 
     @SubscribeEvent
@@ -329,7 +366,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             if (!frustum.testSphere((float) (scale * x), (float) (scale * y), (float) (scale * z), 12 * scale)) continue;
             origin.set(view).scale(scale).translate((float) x, (float) y, (float) z).rotate(entry.rotation());
             var shape = Fragments.shape(entry.type(), entry.id());
-            if (distanceSquared > FRAGMENT_DETAIL_RANGE_SQUARED) {
+            if (entry.type() != SATELLITE && distanceSquared > FRAGMENT_DETAIL_RANGE_SQUARED) {
                 var block = shape.get(Long.numberOfTrailingZeros(pieces)).block();
                 var sprite = renderer.getBlockModel(block.defaultBlockState()).getParticleIcon();
                 transform.set(origin).scale((float) Math.cbrt(Long.bitCount(pieces)) * 0.5f);
@@ -341,6 +378,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                 var piece = shape.get(i);
                 var offset = piece.offset();
                 transform.set(origin).translate(offset.getX(), offset.getY(), offset.getZ()).scale(0.5f);
+                if (piece.block() == SableOrbits.PANEL.get()) transform.translate(0, -0.16f, 0).scale(1, 0.15f, 0.875f);
                 var sprite = renderer.getBlockModel(piece.block().defaultBlockState()).getParticleIcon();
                 cube(mesh, transform, 0, 1, null, sprite);
             }
