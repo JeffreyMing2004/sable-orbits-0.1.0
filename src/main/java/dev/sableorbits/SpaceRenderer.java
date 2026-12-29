@@ -75,7 +75,6 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final Map<UUID, Entry> previous = new HashMap<>();
     private static List<Entry> current = List.of();
     private static Entry sunTarget;
-    private static Entry satelliteTarget;
     private static long received;
     private static long nextJetSound;
     private static long nextRequest;
@@ -113,11 +112,10 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         world = new WeakReference<>(level);
         current = packet.entries();
         received = level.getGameTime();
-        sunTarget = satelliteTarget = null;
+        sunTarget = null;
         for (Entry entry : current) {
             if (entry.type() == SUN) sunTarget = entry;
             if (entry.type() == SATELLITE) {
-                satelliteTarget = entry;
                 if (!level.tickRateManager().isFrozen()) exhaust(level, entry);
             }
         }
@@ -135,15 +133,13 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             nextJetSound = received + 48 + level.random.nextInt(32);
         }
         for (Direction face : Direction.values()) {
-            boolean firing = (entry.jets() & 1 << face.ordinal()) != 0;
-            // A balanced pair vents briefly at idle. The opposite impulses cancel.
-            if (!firing && received / 4 % 15 != 5 * face.getAxis().ordinal()) continue;
+            if ((entry.jets() & 1 << face.ordinal()) == 0) continue;
             float y = face.getAxis() == Direction.Axis.X ? 3 / 16f : 0;
             var axis = new Vector3f(face.getStepX(), face.getStepY(), face.getStepZ());
             var offset = new Vector3f(0, y, 0).fma(0.53f, axis);
             entry.rotation().transform(offset);
-            entry.rotation().transform(axis).mul(firing ? 0.14f : 0.045f);
-            level.addParticle(firing ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.POOF,
+            entry.rotation().transform(axis).mul(0.14f);
+            level.addParticle(ParticleTypes.SOUL_FIRE_FLAME,
                     center.x + offset.x, center.y + offset.y, center.z + offset.z, axis.x, axis.y, axis.z);
         }
     }
@@ -152,7 +148,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     public static void unload(LevelEvent.Unload event) {
         if (event.getLevel() != world.get()) return;
         world.clear();
-        sunTarget = satelliteTarget = null;
+        sunTarget = null;
         current = List.of();
         previous.clear();
         clearPredictions();
@@ -253,9 +249,17 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
         Minecraft client = Minecraft.getInstance();
         ClientLevel level = client.level;
-        if (level == null || level != world.get() || satelliteTarget == null || sunTarget == null) return;
+        if (level == null || level != world.get() || sunTarget == null) return;
         var container = SubLevelContainer.getContainer(level);
-        if (container == null || !(container.getSubLevel(satelliteTarget.id()) instanceof ClientSubLevel craft)) return;
+        if (container == null) return;
+        for (Entry target : current) {
+            if (target.type() == SATELLITE && container.getSubLevel(target.id()) instanceof ClientSubLevel craft)
+                drawPanels(event, client, level, craft, target);
+        }
+    }
+
+    private static void drawPanels(RenderLevelStageEvent event, Minecraft client, ClientLevel level,
+                                   ClientSubLevel craft, Entry satelliteTarget) {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var pose = craft.renderPose(partial);
         Vector3d core = Celestial.center(craft, pose, 1);

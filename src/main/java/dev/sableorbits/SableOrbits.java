@@ -70,6 +70,7 @@ import java.util.WeakHashMap;
 @Mod(SableOrbits.ID)
 public final class SableOrbits {
     public static final String ID = "sable_orbits";
+    static boolean COMPUTERS;
     static final ResourceLocation SPACE = ResourceLocation.fromNamespaceAndPath(ID, "space");
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
     static final DeferredBlock<SurfaceBlock> STAR_SHELL = BLOCKS.register("star_shell", () -> new SurfaceBlock(15));
@@ -95,7 +96,13 @@ public final class SableOrbits {
         BLOCKS.register(modBus);
         SatelliteSounds.EVENTS.register(modBus);
         Thrusters.register(modBus);
-        if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) OrbitComputers.register(modBus);
+        FleetDrive.register(modBus);
+        Workshop.register(modBus);
+        COMPUTERS = net.neoforged.fml.ModList.get().isLoaded("computercraft");
+        if (COMPUTERS) {
+            OrbitComputers.register(modBus);
+            Fleet.register();
+        }
         modBus.addListener(this::registerPackets);
         NeoForge.EVENT_BUS.register(this);
         SableEventPlatform.INSTANCE.onPhysicsTick(this::beforeStep);
@@ -111,7 +118,7 @@ public final class SableOrbits {
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
         // Both ends derive preset geometry and prediction constants from the same scale.
-        var registrar = event.registrar("12");
+        var registrar = event.registrar("13");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
@@ -154,7 +161,8 @@ public final class SableOrbits {
             return;
         }
         solar.resume();
-        if (level.getGameTime() % 4 == 0 && solar.flight.craft != null) solar.flight.update(solar, container);
+        if (COMPUTERS) Fleet.tick(level, container, solar);
+        if (level.getGameTime() % 4 == 0) solar.updateFlights(container);
         if (level.getGameTime() % 4 != 0 && !level.tickRateManager().isFrozen()) return;
         SUNLIGHT.get().update(level, solar.sun(container), Celestial.SUN.side);
         if (!level.players().isEmpty()) {
@@ -183,6 +191,7 @@ public final class SableOrbits {
         }
         event.getDispatcher().register(Commands.literal("sableorbit")
                 .requires(source -> source.hasPermission(2))
+                .then(Fleet.command())
                 .then(view)
                 .then(lagrange)
                 .then(Commands.literal("assemble")
@@ -210,7 +219,8 @@ public final class SableOrbits {
     @SubscribeEvent
     public void onMobJoin(EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide || !isSpace(event.getLevel())) return;
-        if (event.getEntity() instanceof Mob mob && mob.getSpawnType() != MobSpawnType.STRUCTURE) {
+        if (event.getEntity() instanceof Mob mob && mob.getSpawnType() != MobSpawnType.STRUCTURE
+                && !mob.getTags().contains("sable_orbits_crew")) {
             event.setCanceled(true);
         }
     }
@@ -218,7 +228,7 @@ public final class SableOrbits {
     @SubscribeEvent
     public void playerTick(PlayerTickEvent.Pre event) {
         var player = event.getEntity();
-        if (!isSpace(player.level())) return;
+        if (!isSpace(player.level()) || GravityFields.active(player)) return;
         player.resetFallDistance();
         if (player.isCreative() && !player.getAbilities().flying) {
             player.getAbilities().flying = true;
@@ -397,7 +407,7 @@ public final class SableOrbits {
             if (state.isAir() || state.is(SUNLIGHT.get())) continue;
             if (state.hasBlockEntity()) {
                 var entity = level.getBlockEntity(p);
-                if (!(entity instanceof KineticBlockEntity || entity instanceof FluidPipeBlockEntity
+                if (!(entity instanceof KineticBlockEntity || entity instanceof FluidPipeBlockEntity || entity instanceof GravityGenerator
                         || net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock())
                             .getNamespace().equals("computercraft")))
                     return fail(source, "Unsupported block entity in assembly: " + p.toShortString());

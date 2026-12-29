@@ -66,9 +66,16 @@ final class BeltData extends SavedData {
     // One solar kick per tracking interval, independent of Sable's substep count.
     // A drift on each side preserves the velocity phase when a body wakes up.
     void advance(long tick, Vector3d sun, double mass) {
-        double seconds = (tick - lastTick) / 20.0;
-        if (seconds <= 0) return;
+        if (tick == lastTick || !sun.isFinite() || !(mass > 0 && Double.isFinite(mass))) return;
+        long elapsed = tick - lastTick;
         lastTick = tick;
+        // Only the loaded physics world advances. Rebase on a restored clock or a
+        // missing time stamp instead of replaying days of motion in a single kick.
+        if (elapsed <= 0 || elapsed > 20) {
+            setDirty();
+            return;
+        }
+        double seconds = elapsed / 20.0;
         Vector3d delta = new Vector3d();
         for (Rock rock : dormant.values()) {
             rock.position.fma(seconds * 0.5, rock.velocity);
@@ -81,7 +88,7 @@ final class BeltData extends SavedData {
         setDirty();
     }
 
-    private static BeltData load(CompoundTag tag, HolderLookup.Provider registries) {
+    static BeltData load(CompoundTag tag, HolderLookup.Provider registries) {
         BeltData belt = new BeltData();
         belt.lastTick = tag.getLong("tick");
         for (Celestial type : BELTS) {
@@ -95,8 +102,15 @@ final class BeltData extends SavedData {
                 Vector3d position = readVector(data);
                 Vector3d velocity = readVector(data);
                 Quaterniond rotation = new Quaterniond(data.getDouble(), data.getDouble(), data.getDouble(), data.getDouble());
-                belt.dormant.put(id, new Rock(id, type, position, velocity, rotation,
-                        readVector(data), readVector(data), data.getLong()));
+                Vector3d spin = readVector(data), offset = readVector(data);
+                long pieces = data.getLong();
+                if (!position.isFinite() || !velocity.isFinite() || !spin.isFinite() || !offset.isFinite()
+                        || !(rotation.lengthSquared() > 1e-12 && Double.isFinite(rotation.lengthSquared()))) {
+                    LOG.warn("Skipping invalid orbit for {} in sable_orbits_belt", id);
+                    continue;
+                }
+                if (Math.abs(rotation.lengthSquared() - 1) > 1e-12) rotation.normalize();
+                belt.dormant.put(id, new Rock(id, type, position, velocity, rotation, spin, offset, pieces));
             }
         }
         return belt;

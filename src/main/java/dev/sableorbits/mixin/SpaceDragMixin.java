@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.SableOrbits;
+import dev.sableorbits.GravityFields;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
@@ -18,6 +18,6 @@ abstract class SpaceDragMixin {
     @ModifyArg(method = "tick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/phys/Vec3;scale(D)Lnet/minecraft/world/phys/Vec3;"))
     private double noDrag(double factor) {
-        return SableOrbits.isSpace(((Entity) (Object) this).level()) ? 1 : factor;
+        return GravityFields.vacuum((Entity) (Object) this) ? 1 : factor;
     }
 }

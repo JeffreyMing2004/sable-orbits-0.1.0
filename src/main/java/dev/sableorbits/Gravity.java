@@ -65,7 +65,6 @@ final class Gravity {
     void step(List<ServerSubLevel> bodies, PhysicsPipeline pipeline, SolarSystem solar) {
         List<Node> nodes = new ArrayList<>(bodies.size());
         List<ServerSubLevel> fragments = new ArrayList<>();
-        Node satellite = null;
         for (ServerSubLevel body : bodies) {
             if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
             double mass = body.getMassTracker().getMass();
@@ -78,7 +77,6 @@ final class Gravity {
                 if (!center.isFinite()) continue;
                 Node node = new Node(body, mass, center, type);
                 nodes.add(node);
-                if (type == Celestial.SATELLITE) satellite = node;
             }
         }
         if (nodes.size() <= DIRECT_LIMIT) {
@@ -113,10 +111,9 @@ final class Gravity {
                 neighbor.impulse.sub(delta);
             }
         }
-        if (satellite != null) {
-            solar.guide(satellite.body, satellite.center, satellite.mass, satellite.impulse, pipeline, dt);
-        }
         for (Node node : nodes) {
+            if (solar != null && solar.computer(node.body.getUniqueId()) != null)
+                solar.guide(node.body, node.center, node.mass, node.impulse, pipeline, dt);
             apply(node.body, node.impulse, node.mass, pipeline, solar);
         }
         Vector3d center = new Vector3d();
@@ -142,8 +139,9 @@ final class Gravity {
 
     private static void apply(ServerSubLevel body, Vector3d impulse, double mass,
                               PhysicsPipeline pipeline, SolarSystem solar) {
-        if (!impulse.isFinite() || impulse.lengthSquared() < 1e-24) return;
-        if (solar != null) solar.carryImpulse(body, impulse, mass);
+        if (!impulse.isFinite()) return;
+        if (solar != null) solar.carryImpulse(body, impulse, mass, pipeline);
+        if (impulse.lengthSquared() == 0) return;
         body.logicalPose().transformNormalInverse(impulse);
         pipeline.applyLinearAndAngularImpulse(body, impulse, ZERO, true);
     }

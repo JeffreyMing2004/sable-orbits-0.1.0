@@ -37,7 +37,7 @@ final class SatelliteCamera {
         List<CameraFrame.Cube> scene = new ArrayList<>();
         for (var entry : solar.snapshot(container).entries()) {
             var type = entry.type();
-            if (type == Celestial.SATELLITE) continue;
+            if (entry.id().equals(body.getUniqueId())) continue;
             Quaterniond q = new Quaterniond(entry.rotation()).normalize();
             if (entry.side() > 0) {
                 scene.add(new CameraFrame.Cube(entry.center(), q, new Vector3d(entry.side() * 0.5),
@@ -49,7 +49,7 @@ final class SatelliteCamera {
                     var p = pieces.get(i).offset();
                     var center = q.transform(new Vector3d(p.getX(), p.getY(), p.getZ())).add(entry.center());
                     scene.add(new CameraFrame.Cube(center, q, new Vector3d(0.5), -1,
-                            type == Celestial.ICE ? 0xbbeeff : 0x977c69, false));
+                            type == Celestial.SATELLITE ? (i == 0 ? 0xd8dce2 : 0x293b89) : type == Celestial.ICE ? 0xbbeeff : 0x977c69, false));
                 }
             }
         }

@@ -69,8 +69,15 @@ public class SatelliteGameTest {
         } finally {
             buf.release();
         }
-        if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) ComputerTest.run(h, level, at);
-        h.runAfterDelay(240, () -> {
+        GravityFieldTest.run(h);
+        h.runAfterDelay(20, () -> OrbitStorageTest.run(h, solar, container));
+        if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) {
+            ComputerTest.run(h, level, at);
+            ShowcaseTest.run(h, level, at);
+            FleetTest.run(h, level, container, solar);
+            WorkshopTest.run(h, level, container, solar);
+        }
+        h.runAfterDelay(320, () -> {
             var radius = SableOrbits.center(craft).distance(SableOrbits.center(earth));
             System.out.println("SATELLITE_BUILT_MASS " + craft.getMassTracker().getMass() + " RADIUS " + radius);
             h.assertTrue(craft.getMassTracker().getMass() > mass, "Payload has no mass");

@@ -1,6 +1,20 @@
 # 卫星飞控与 CC 电脑
 
-支持 Minecraft 1.21.1 NeoForge。普通玩家无需安装电脑模组。要编程，请两端安装 CC: Tweaked，联测版本为 1.123.0。可选装 CC: Sable 1.3.4，继续使用它的 `sublevel` 等 API。本模组只注册 `orbit`、`satcom` 和 `orbit_thruster`。
+支持 Minecraft 1.21.1 NeoForge。普通玩家无需安装电脑模组。要编程，请两端安装 CC: Tweaked，联测版本为 1.123.0。可选装 CC: Sable 1.3.4，继续使用它的 `sublevel` 等 API。本模组提供 `orbit`、`satcom`、[船载导航](fleet.md) 和两类外设 `orbit_thruster`、[`orbit_gravity`](gravity.md)。刚接触 CC 的玩家可以先打开[飞行课示例世界](example.md)。
+
+## 第一次读数
+
+在卫星上装好 CC 电脑，右键开机，输入 `lua` 回车，再逐行运行下面的命令。
+
+```lua
+print(orbit.isOnboard())
+local p = orbit.power()
+print(p.charge, p.capacity, p.generated)
+local earth = orbit.relative("earth")
+print(earth.distance, earth.closingSpeed)
+```
+
+第一行应显示 `true`。第三行依次是剩余电量、总容量和发电功率。最后一行的第二个数大于零表示正在接近地球。输入 `exit()` 回到命令行，运行 `rom/programs/orbits/battery` 可连续读五次电量。
 
 ## 第一次拍摄
 
@@ -14,7 +28,7 @@ rom/programs/orbits/survey earth infrared 6144 3456 60
 rom/programs/orbits/mission earth 42 20 0.1
 ```
 
-`mission` 会设定倾斜椭圆轨道并打印高度、相位、太阳辐照度和避障警报。结束脚本后轨道仍有效。原版风格右键面板的「应用」随时可以恢复水平圆轨道、自动避障和调平。
+`mission` 会设定倾斜椭圆轨道并打印高度、相位、太阳辐照度和避障警报。电脑仍开机时，结束脚本后轨道仍有效。自然生成卫星的右键面板的「应用」随时可以恢复水平圆轨道、自动避障和调平。
 
 ## 从主世界或其他维度遥控
 
@@ -23,7 +37,8 @@ rom/programs/orbits/mission earth 42 20 0.1
 先在卫星电脑运行 `edit /uplink.lua`，自己编写允许哪些数据和指令通过的函数。例如下面的实验设置仅放行状态、跟踪和拍照相关请求。把示例口令换成自己的无空格字符串。
 
 ```lua
-local allowed = { status=true, track=true, capture=true, photo=true, chunk=true }
+local allowed = { status=true, power=true, plan=true, relative=true, link=true,
+                  track=true, capture=true, photo=true, chunk=true }
 return function(channel, reply, token, action, args, link)
   return channel == 4815 and token == "change-me" and allowed[action] == true
 end
@@ -33,6 +48,8 @@ end
 
 ```sh
 rom/programs/orbits/ground change-me status
+rom/programs/orbits/ground change-me power
+rom/programs/orbits/ground change-me relative earth
 rom/programs/orbits/ground change-me track earth
 rom/programs/orbits/ground change-me capture optical 6144 3456 60
 rom/programs/orbits/ground change-me photo 1
@@ -52,6 +69,9 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | --- | --- |
 | `orbit.isOnboard()` | 所有电脑可查询本机是否在卫星上。其余飞控接口每次都校验位置 |
 | `orbit.telemetry()` | 返回位置、速度、质量、角速度 spin、前向 forward、上方 up、引力加速度 gravity、推力 force、喷口位掩码 jets、航态和轨道参数 |
+| `orbit.power()` | 电量 charge、容量 capacity（J）、percent、发电 generated 和耗电 draw（W）、本次加载以来已耗能 consumed（J）、面板数 panels、相对辐照度 flux、是否完全遮光 eclipse、是否自制 manufactured |
+| `orbit.plan()` | maxAcceleration 是当前质量下的最大加速度，deltaV 是剩余电量全部用于电推时的理想速度增量。已有轨道时还返回目标 UUID、近远心距 periapsis / apoapsis、参考半径 referenceRadius、实际半径减参考半径 radialError 和参考周期 period（秒） |
+| `orbit.relative(name)` | 相对位置 delta、相对速度 velocity、距离 distance、接近速度 closingSpeed、视线可达 visible。closestTime 和 closestDistance 按当前相对速度预测未来 120 秒内最近接近的秒数和距离 |
 | `orbit.history()` | 飞行记录仪，每秒一行，保存最近两分钟的位置、速度、质量、太阳辐照度、任务、喷口和避障状态，重启清空 |
 | `orbit.scan(range=512, offset=0)` | 每页最多 64 个目标，含休眠小行星与加载中的玩家刚体。下一页将 offset 增加 64 |
 | `orbit.inspect(name)` | 目标的 id、type、position、velocity、mass、radius 和 distance |
@@ -71,12 +91,23 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.photo(id)` | 返回 tick、band、width、height、fov、progress、bytes、chunks 与 preview。预览为最多 48×18 的 term.blit 背景色行 |
 | `orbit.readPhoto(id, i)` | 从 1 到 chunks 顺序读取 PNG 二进制串，每块至多 12288 字节。仅保留最近一张，重启丢失 |
 
-`telemetry().hazard` 空表表示未发现风险，否则含 id、seconds、clearance 和 escape。太阳方向向量 sun 指向太阳中心。solarFlux 是以 1 AU 为单位的相对辐照度，采用简化遮挡估计。altitude 是相对母星包围球的高度。jets 的低六位依次是下、上、北、南、西、东。tick 为当前时刻，sampleTick 为最近一次导航采样。
+`telemetry().hazard` 空表表示未发现风险，否则含 id、seconds、clearance 和 escape。太阳方向向量 sun 指向太阳中心。solarFlux 是以 1 AU 为单位的相对辐照度，按距离平方反比和两块面板的实际可见比例计算。altitude 是相对母星包围球的高度。jets 的低六位依次是下、上、北、南、西、东。tick 为当前时刻，sampleTick 为最近一次导航采样。
 
 相机在服务端按曝光时的天体姿态、贴图、方块碎片和太阳光照计算，后台分条渲染。光学 `optical`、模拟热红外 `infrared`、模拟紫外反射 `ultraviolet` 和对数距离 `depth` 均输出 RGB PNG。红外与紫外使用光照和表面颜色估算。休眠岩石和玩家刚体采用简化外形，画面不包含生物、粒子、玩家皮肤和客户端光影。每颗卫星只有一个拍摄槽，繁忙时拒绝新任务，最短间隔 20 刻。
 
+### 电量预算
+
+电池容量 120,000 J，工作待机功耗 1.5 W。两块板分别计算，每块在 1 AU 时发电 90 W，最近处限为 180 W。完全进入阴影时停止发电。星体按转动后的立方体检测，碎块按剩余的方块检测。传感器读取免费，设置轨道、切换飞行任务、设置姿态、开关避障依次消耗 12、3、2、1 J。每 1 N·s 电推冲量消耗 0.6 J。拍照消耗 `15 + 宽 * 高 / 10000` J。
+
+空白卫星在 CC 电脑关闭或拆除后停止主动控制。重启时先滑行。可将自己的飞行任务写入 `startup.lua`，例如每次开机执行 `orbit.setOrbit("earth", 42, 0, 15)`。命令电量不足会报错，可以用 `pcall` 处理。避免在循环里持续刷新同一个目标。
+
 ### 收发器
 
+想跨过地球背面的盲区，可以在另一颗同时看得见地面站和目标的卫星上运行 `rom/programs/orbits/relay`。它每五秒显示一次地面站连接和电量。按 Q 关闭。中继不必知道目标卫星允许哪些指令。
+
+- `satcom.link()` 在星上返回到地面站的连接状态 connected、中继数 relays、单跳距离上限 range 和本机中继开关 repeater。找不到路径时 relays 为 −1。
+- `satcom.relay(true)` 让当前卫星参与转发，传入 false 可关闭。普通存档默认关闭，电脑关机也会停止中继。中继只转发数据，收端仍须自行编写处理程序。
+- 宇宙内按实际位置通信。其他维度共用地球 +X 一侧的模拟站点。单跳不超过 8192 格，优先直连，否则经最多六颗有电的卫星绕过天体。星上发送消耗 `1 + 字节数 / 1024` J，接收消耗 0.1 J，每次中继消耗 `0.5 + 字节数 / 2048` J。
 - `satcom.open(channel)` 和 `satcom.close(channel)` 订阅或关闭频道，可同时开 16 个，频道范围 0 至 65535。
 - `satcom.transmit(channel, replyChannel, message)` 发送至另一端。消息为最多 16384 字节的字符串。地面之间不互通，卫星的下行同时广播给 CC 无线调制解调器。
 - `local event, ch, reply, message, link = os.pullEvent("satcom_message")`。link 为 `"link"` 或 `"modem"`。使用物理调制解调器时照常处理 CC 的 `modem_message`。复杂结构可自行序列化。
@@ -94,7 +125,7 @@ end
 
 ### 玩家推进器
 
-右键熔岩或创造推进器，底部按钮显示短 ID。启用高级模式才可写入。切换模式将油门归零。电脑可直接相邻或用 CC 有线网络连接，按 ID 或别名选择已连接设备。没有全服远程寻址权限。
+右键熔岩或创造推进器，面板上方直接显示短 ID。启用高级模式才可写入。切换模式将油门归零。电脑可直接相邻或用 CC 有线网络连接，按 ID 或别名选择已连接设备。没有全服远程寻址权限。
 
 ```lua
 local engine = assert(peripheral.find("orbit_thruster"))
@@ -108,4 +139,4 @@ engine.pulse(75, 20)         -- 20 刻后归零
 
 ### 控制周期与限制
 
-内置 Cobalt 解释器只运行模组自带的 [autopilot.lua](../src/main/resources/dev/sableorbits/autopilot.lua)，每四刻根据导航采样决定任务、接近速度、避让力度和姿态控制。玩家程序运行在 CC 自身的 Lua 环境中。Java 负责逐物理步施力、传感器计算和图像处理。系统按加装后的质量限推，避障用四秒相对直线预测和包围球，不能保证避开高速、突发或密集碰撞。轨道保存到存档，临时任务、姿态和避障覆盖重启后恢复默认。
+内置 Cobalt 解释器只运行模组自带的 [autopilot.lua](../src/main/resources/dev/sableorbits/autopilot.lua)，每四刻根据导航采样决定任务、接近速度、避让力度和姿态控制。玩家程序运行在 CC 自身的 Lua 环境中。Java 负责逐物理步施力、传感器计算和图像处理。系统按加装后的质量限推，避障用四秒相对直线预测和包围球，不能保证避开高速、突发或密集碰撞。轨道保存到存档，临时任务、姿态和避障覆盖在重启时清除。自然卫星回到已保存轨道，自制卫星等待 CC 命令。

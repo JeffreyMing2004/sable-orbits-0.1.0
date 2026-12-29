@@ -18,10 +18,12 @@ public final class ThrusterClient {
     public static void screens(RegisterMenuScreensEvent event) {
         event.register(Thrusters.SATELLITE_MENU.get(), SatelliteScreen::new);
         event.register(Thrusters.MENU.get(), ThrusterScreen::new);
+        event.register(Thrusters.GENERATOR_MENU.get(), GravityScreen::new);
     }
 
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(Thrusters.GENERATOR_ENTITY.get(), context -> new GravityRenderer());
         event.registerBlockEntityRenderer(Thrusters.ENTITY.get(), context -> (engine, partial, stack, buffers, light, overlay) -> {
             var state = engine.getBlockState();
             var input = state.getValue(ThrusterBlock.FACING).getOpposite();

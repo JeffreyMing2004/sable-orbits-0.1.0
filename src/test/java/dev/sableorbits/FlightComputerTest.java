@@ -69,9 +69,16 @@ class FlightComputerTest {
         var state = new LuaState();
         try (var programs = Files.list(Path.of("src/main/resources/data/computercraft/lua/rom/programs/orbits"))) {
             var files = programs.toList();
-            assertTrue(files.size() >= 4);
+            assertTrue(files.size() >= 10);
+            assertFalse(files.stream().anyMatch(f -> f.getFileName().toString().equals("labflight.lua")));
             for (var file : files) try (var stream = Files.newInputStream(file)) {
                 LoadState.load(state, stream, "@" + file.getFileName(), state.globals());
+            }
+        }
+        for (var name : List.of("labflight", "labdesk")) {
+            try (var stream = getClass().getResourceAsStream("/dev/sableorbits/showcase/" + name + ".lua")) {
+                assertNotNull(stream);
+                LoadState.load(state, stream, "@" + name + ".lua", state.globals());
             }
         }
     }

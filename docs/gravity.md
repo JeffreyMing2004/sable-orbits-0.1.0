@@ -1,0 +1,44 @@
+# 重力产生器
+
+在工作台按下表合成一台，或者在创造模式下从「Sable 轨道」标签页取用。把它嵌在舱底，正上方留空一格。右键打开控制面板，右上角的 `#g-1` 一类编号就是该设备的 ID。编号会随世界存档保存，复制到其他位置的设备会重新编号。
+
+| 左 | 中 | 右 |
+|---|---|---|
+| 铁锭 | 铜锭 | 铁锭 |
+| 红石粉 | 末影珍珠 | 红石粉 |
+| 铁锭 | 铜锭 | 铁锭 |
+
+初始为开启、自动模式、半径 6 格、强度 100%。半径可调至 2～16 格，强度可调至 25%～200%。在主世界把强度调到 50% 再跳一次，就能体验低重力。
+
+| 模式 | 生效范围 |
+|---|---|
+| 自动 `auto` | 优先覆盖连通的密闭舱室。检测不到密闭舱室时，切换到球形范围。 |
+| 开放 `open` | 以方块中心为球心，可穿墙。靠近时能看到淡蓝色半透明球面。 |
+| 仅密闭 `sealed` | 仅覆盖密闭舱室。破舱、堵住顶部或超过上限时暂停。 |
+
+密闭检测从顶部沿上下左右前后六个方向寻找连通空间。用完整方块、玻璃、关闭的门或活板门封住舱壁。半砖等非完整方块可能漏气。所有连通格都必须在设定半径内，且总数不超过 4,096。未加载的区块按未封闭处理。检测每 20 个游戏刻更新一次，多台设备错开检查。开放模式跳过检测。
+
+重力作用于使用原版重力的玩家、生物和掉落物，方向始终沿世界坐标向下。产生器随 Sable 飞船移动，舱室范围随船旋转。场重叠时取最强值。100% 表示各实体自身的原版重力，场外恢复所在维度的规则。没有重力的实体、飞船刚体和天体轨道不受影响。
+
+## CC 例子
+
+把 CC 电脑放在产生器旁，输入 `edit gravity`，写入下列代码。按 Ctrl 选择 Save，退出后输入 `gravity`。程序先打开半重力球，等十秒后恢复自动模式和标准重力。
+
+```lua
+local g = assert(peripheral.find("orbit_gravity"), "No generator next to this computer")
+g.setRadius(6)
+g.setMode("open")
+g.setGravity(50)
+g.setEnabled(true)
+print(g.status().id, "Low gravity for 10 seconds")
+sleep(10)
+g.setGravity(100)
+g.setMode("auto")
+sleep(1.1)
+local s = g.status()
+print("Active", s.active, "Sphere", s.open, "Cabin", s.volume)
+```
+
+`status()` 包含设备编号 `id`、模式 `mode`、开关 `enabled`、是否生效 `active`、当前是否为球形 `open`、密闭格数 `volume`、半径 `radius`、重力百分数 `gravity` 和上限 `maxRadius`、`maxVolume`。检测结果会在服务器更新后刷新。
+
+`setEnabled` 接受布尔值，`setMode` 使用表中英文模式名，`setRadius` 接受整数格数，`setGravity` 接受百分数并四舍五入到整数。越界值会报错。连接多台时，可用 `peripheral.find("orbit_gravity", function(_, p) return p.status().id == "#g-1" end)` 选定目标。
