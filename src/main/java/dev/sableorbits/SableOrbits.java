@@ -46,6 +46,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -107,6 +108,20 @@ public final class SableOrbits {
         NeoForge.EVENT_BUS.register(this);
         SableEventPlatform.INSTANCE.onPhysicsTick(this::beforeStep);
         SableEventPlatform.INSTANCE.onPostPhysicsTick(this::afterStep);
+    }
+
+    @SubscribeEvent
+    public void stopping(ServerStoppingEvent event) {
+        var server = event.getServer();
+        var space = server.getLevel(ResourceKey.create(Registries.DIMENSION, SPACE));
+        var solar = systems.get(space);
+        if (solar == null || !solar.exists() || server.tickRateManager().isSprinting()) return;
+        // The gameplay loop has already exited. 1.21.1 allows only 1 ms per
+        // shutdown pass before pollTaskInternal stops polling chunk queues.
+        // Draining Sable's physics tickets can exceed that before queued
+        // generation tasks release their references. Keep polling through
+        // the final save, without advancing any simulation ticks.
+        server.tickRateManager().requestGameToSprint(1);
     }
 
     @SubscribeEvent
