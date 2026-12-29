@@ -66,6 +66,14 @@ public final class ThrusterBlock extends DirectionalKineticBlock implements IBE<
     }
 
     @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+        if (!state.is(next.getBlock()) && level instanceof net.minecraft.server.level.ServerLevel server
+                && level.getBlockEntity(pos) instanceof ThrusterEntity engine)
+            EngineNames.get(server).release(engine);
+        super.onRemove(state, level, pos, next, moving);
+    }
+
+    @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                                 Player player, BlockHitResult hit) {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof ThrusterEntity engine) {

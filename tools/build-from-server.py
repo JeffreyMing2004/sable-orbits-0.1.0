@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Build the dedicated-server JAR. Use Gradle for the universal JAR with client rendering."""
+import hashlib
+import json
 import os
+from urllib.request import urlopen
 from pathlib import Path
 import subprocess
 import sys
@@ -32,7 +35,25 @@ out = project/'build/libs/sable-orbits-neoforge-1.21.1-0.1.0.jar'
 out.parent.mkdir(parents=True,exist_ok=True)
 with TemporaryDirectory() as scratch:
     scratch = Path(scratch)
-    nested = []
+    # Match the Gradle compile-only API. Only its MIT-licensed Cobalt runtime is packaged.
+    cc = next((runtime / 'mods').glob('cc-tweaked-1.21.1-forge-1.123.0.jar'), None)
+    if cc is None:
+        cc = scratch/'cc.jar'
+        with urlopen('https://cdn.modrinth.com/data/gu7yAYhd/versions/1fBwB1Up/cc-tweaked-1.21.1-forge-1.123.0.jar',
+                     timeout=60) as source:
+            cc.write_bytes(source.read())
+    if hashlib.sha256(cc.read_bytes()).hexdigest() != 'b4157771140d48a2451850204b32df1bf72aed76d13890b4b33fe2c1c1406004':
+        raise SystemExit('Unexpected CC: Tweaked API checksum')
+    with ZipFile(cc) as z:
+        cobalt = scratch/'classes/META-INF/jarjar/cobalt-0.9.10.jar'
+        cobalt.parent.mkdir(parents=True)
+        cobalt.write_bytes(z.read('META-INF/jarjar/cobalt-0.9.10.jar'))
+        (cobalt.parent/'metadata.json').write_text(json.dumps({'jars': [{
+            'identifier': {'group': 'cc.tweaked', 'artifact': 'cobalt'},
+            'version': {'range': '[0.9.10,0.10)', 'artifactVersion': '0.9.10'},
+            'path': 'META-INF/jarjar/cobalt-0.9.10.jar', 'isObfuscated': False
+        }]}))
+    nested = [cc, cobalt]
     for mod in mods:
         with ZipFile(mod) as z:
             for name in z.namelist():
@@ -44,7 +65,6 @@ with TemporaryDirectory() as scratch:
         ('-unpacked.jar','-slim.jar','-srg.jar','-extra.jar','-fatjar.jar')) and f.name != 'server-1.21.1.jar')
     cp = os.pathsep.join(map(str, dict.fromkeys([*first,*nested,*rest])))
     classes = scratch/'classes'
-    classes.mkdir()
     subprocess.run([tool('javac'),'--release','21','-proc:none','-encoding','UTF-8','-cp',cp,'-d',str(classes),
         *(str(f) for f in sorted((project/'src/main/java').rglob('*.java'))
           if f.name not in {'SpaceRenderer.java', 'SpaceFlightMixin.java', 'ThrusterClient.java',

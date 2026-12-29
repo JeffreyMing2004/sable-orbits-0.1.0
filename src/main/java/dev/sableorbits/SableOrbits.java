@@ -95,6 +95,7 @@ public final class SableOrbits {
         BLOCKS.register(modBus);
         SatelliteSounds.EVENTS.register(modBus);
         Thrusters.register(modBus);
+        if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) OrbitComputers.register(modBus);
         modBus.addListener(this::registerPackets);
         NeoForge.EVENT_BUS.register(this);
         SableEventPlatform.INSTANCE.onPhysicsTick(this::beforeStep);
@@ -110,7 +111,7 @@ public final class SableOrbits {
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
         // Both ends derive preset geometry and prediction constants from the same scale.
-        var registrar = event.registrar("11");
+        var registrar = event.registrar("12");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
@@ -153,6 +154,7 @@ public final class SableOrbits {
             return;
         }
         solar.resume();
+        if (level.getGameTime() % 4 == 0 && solar.flight.craft != null) solar.flight.update(solar, container);
         if (level.getGameTime() % 4 != 0 && !level.tickRateManager().isFrozen()) return;
         SUNLIGHT.get().update(level, solar.sun(container), Celestial.SUN.side);
         if (!level.players().isEmpty()) {
@@ -395,7 +397,9 @@ public final class SableOrbits {
             if (state.isAir() || state.is(SUNLIGHT.get())) continue;
             if (state.hasBlockEntity()) {
                 var entity = level.getBlockEntity(p);
-                if (!(entity instanceof KineticBlockEntity || entity instanceof FluidPipeBlockEntity))
+                if (!(entity instanceof KineticBlockEntity || entity instanceof FluidPipeBlockEntity
+                        || net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock())
+                            .getNamespace().equals("computercraft")))
                     return fail(source, "Unsupported block entity in assembly: " + p.toShortString());
             }
             if (state.getDestroySpeed(level, p) < 0 || !state.getFluidState().isEmpty()

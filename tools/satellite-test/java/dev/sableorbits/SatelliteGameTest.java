@@ -69,6 +69,7 @@ public class SatelliteGameTest {
         } finally {
             buf.release();
         }
+        if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) ComputerTest.run(h, level, at);
         h.runAfterDelay(240, () -> {
             var radius = SableOrbits.center(craft).distance(SableOrbits.center(earth));
             System.out.println("SATELLITE_BUILT_MASS " + craft.getMassTracker().getMass() + " RADIUS " + radius);

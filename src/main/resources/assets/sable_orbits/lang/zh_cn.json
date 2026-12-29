@@ -50,6 +50,8 @@
   "satellite.body.water": "水行星",
   "block.sable_orbits.thruster": "熔岩推进器",
   "block.sable_orbits.creative_thruster": "创造推进器",
+  "thruster.manual": "手动模式",
+  "thruster.advanced": "高级模式 · Lua 控制",
   "thruster.full": "熔岩舱剩余空间不足一桶",
   "thruster.no_fuel": "创造推进器无需熔岩",
   "thruster.power": "推力设定",

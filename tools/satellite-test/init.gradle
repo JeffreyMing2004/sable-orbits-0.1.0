@@ -4,7 +4,7 @@ allprojects {
     afterEvaluate {
         sourceSets.main.java.srcDir 'tools/satellite-test/java'
         sourceSets.main.resources.srcDir 'tools/satellite-test/resources'
-        neoForge.runs.server.gameDirectory.set(layout.buildDirectory.dir('satellite-test-run'))
+        neoForge.runs.server.gameDirectory.set(layout.buildDirectory.dir(project.hasProperty('cc') ? 'satellite-test-cc' : 'satellite-test-run'))
         neoForge.runs.server.systemProperty 'neoforge.gameTestServer', 'true'
         neoForge.runs.server.systemProperty 'neoforge.enabledGameTestNamespaces', 'minecraft'
     }
