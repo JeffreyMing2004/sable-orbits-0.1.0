@@ -1,7 +1,7 @@
 {
   "variants": {
     "": {
-      "model": "sable_orbits:block/solar_panel"
+      "model": "sable_orbits:block/solar_mount"
     }
   }
 }

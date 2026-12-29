@@ -7,6 +7,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -35,10 +37,20 @@ public class SatelliteGameTest {
         h.assertTrue(solar.targets(container).size() > 2000, "Incomplete targets");
         h.assertTrue(Math.abs(SableOrbits.center(craft).distance(SableOrbits.center(earth)) - 32) < 0.1, "Launch radius");
         System.out.println("SATELLITE_LAUNCH_MASS " + mass);
-        level.setBlockAndUpdate(at.above(), Blocks.OBSIDIAN.defaultBlockState());
         var player = FakePlayerFactory.getMinecraft(level);
         var center = SableOrbits.center(craft);
         player.setPos(center.x, center.y, center.z + 2);
+        player.gameMode.changeGameModeForPlayer(GameType.CREATIVE);
+        var blast = new Explosion(level, null, center.x, center.y, center.z, 4, false, Explosion.BlockInteraction.DESTROY);
+        for (var pos : java.util.List.of(at.west(), at, at.east())) {
+            var state = level.getBlockState(pos);
+            player.gameMode.destroyBlock(pos);
+            h.assertTrue(level.getBlockState(pos) == state, "Creative mining removed satellite block");
+            h.assertTrue(!state.canEntityDestroy(level, pos, player), "Entity can remove satellite block");
+            state.onExplosionHit(level, pos, blast, (drop, location) -> {});
+            h.assertTrue(level.getBlockState(pos) == state, "Explosion removed satellite block");
+        }
+        level.setBlockAndUpdate(at.above(), Blocks.OBSIDIAN.defaultBlockState());
         var menu = new SatelliteMenu(1, solar, craft, at);
         h.assertTrue(menu.stillValid(player), "Menu reach");
         h.assertTrue(!menu.clickMenuButton(player, -1), "Accepted invalid button");
@@ -62,6 +74,8 @@ public class SatelliteGameTest {
             System.out.println("SATELLITE_BUILT_MASS " + craft.getMassTracker().getMass() + " RADIUS " + radius);
             h.assertTrue(craft.getMassTracker().getMass() > mass, "Payload has no mass");
             h.assertTrue(Math.abs(radius - 36) < 0.2, "Orbit not restored");
+            player.gameMode.destroyBlock(at.above());
+            h.assertTrue(level.isEmptyBlock(at.above()), "Satellite protection covered player build");
             h.succeed();
         });
     }
