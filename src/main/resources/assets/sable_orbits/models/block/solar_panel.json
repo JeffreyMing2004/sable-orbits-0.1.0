@@ -4,7 +4,6 @@
     "particle": "minecraft:block/blue_concrete",
     "cell": "minecraft:block/blue_concrete",
     "silver": "minecraft:block/iron_block",
-    "bus": "minecraft:block/gold_block",
     "trace": "minecraft:block/light_blue_concrete"
   },
   "elements": [
@@ -17,17 +16,6 @@
         "south": { "texture": "#cell" },
         "west": { "texture": "#cell" },
         "east": { "texture": "#cell" }
-      }
-    },
-    {
-      "name": "support", "from": [0, 5, 7], "to": [16, 6, 9],
-      "faces": {
-        "up": { "texture": "#bus" },
-        "down": { "texture": "#bus" },
-        "north": { "texture": "#bus" },
-        "south": { "texture": "#bus" },
-        "west": { "texture": "#bus" },
-        "east": { "texture": "#bus" }
       }
     },
     {

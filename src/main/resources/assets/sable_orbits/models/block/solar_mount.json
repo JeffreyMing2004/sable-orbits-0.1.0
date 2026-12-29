@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "minecraft:block/blue_concrete",
+    "bus": "minecraft:block/gold_block",
+    "joint": "minecraft:block/netherite_block"
+  },
+  "elements": [
+    {
+      "name": "support", "from": [0, 5, 7], "to": [16, 6, 9],
+      "faces": {
+        "up": { "texture": "#bus" },
+        "down": { "texture": "#bus" },
+        "north": { "texture": "#bus" },
+        "south": { "texture": "#bus" },
+        "west": { "texture": "#bus" },
+        "east": { "texture": "#bus" }
+      }
+    },
+    {
+      "name": "gimbal", "from": [6.5, 4.75, 6.5], "to": [9.5, 8.75, 9.5],
+      "faces": {
+        "up": { "texture": "#joint" },
+        "down": { "texture": "#joint" },
+        "north": { "texture": "#joint" },
+        "south": { "texture": "#joint" },
+        "west": { "texture": "#joint" },
+        "east": { "texture": "#joint" }
+      }
+    }
+  ]
+}
