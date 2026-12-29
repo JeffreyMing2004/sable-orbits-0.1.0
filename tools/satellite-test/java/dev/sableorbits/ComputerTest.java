@@ -66,7 +66,8 @@ final class ComputerTest {
                 assert(not pcall(b.setAlias,"PROBE"),"duplicate alias")
                 a.pulse(42,3)
                 satcom.open(51)
-                local modem = assert(peripheral.find("modem"), "modem missing")
+                local modem = peripheral.find("modem")
+                if not modem then sleep(0.5) modem = assert(peripheral.find("modem"), "modem missing") end
                 modem.open(52)
                 local blob = ""
                 for i=0,255 do blob=blob..string.char(i) end
@@ -86,7 +87,7 @@ final class ComputerTest {
                 """);
         var modem = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("computercraft:wireless_modem_normal"));
         h.getLevel().setBlockAndUpdate(pos.above(), modem.defaultBlockState()
-                .setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, net.minecraft.core.Direction.UP));
+                .setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, net.minecraft.core.Direction.DOWN));
         h.runAfterDelay(220, () -> {
             System.out.println("SABLE_CC_TEST onboard=" + onboard.getLabel() + " ground=" + ground.getLabel());
             h.assertTrue("pass".equals(onboard.getLabel()) && "pass".equals(ground.getLabel()), "CC integration");
