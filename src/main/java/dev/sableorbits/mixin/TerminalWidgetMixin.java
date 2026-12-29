@@ -42,7 +42,8 @@ abstract class TerminalWidgetMixin {
             for (int col = first; col < end; col++) {
                 if (background.charAt(col) != background.charAt(first)) plain = false;
                 if (han(text, col) != 0) col += 2;
-                else if (text.charAt(col) < 32 || text.charAt(col) > 126) plain = false;
+                // CraftOS print(...) separates its arguments with a literal tab.
+                else if (text.charAt(col) != '\t' && (text.charAt(col) < 32 || text.charAt(col) > 126)) plain = false;
             }
             if (!plain) continue;
             gui.fill(x, y, innerX + end * w, y + h, color(background, first, Colour.BLACK));
@@ -50,7 +51,7 @@ abstract class TerminalWidgetMixin {
                 char glyph = han(text, col);
                 int cells = glyph == 0 ? 1 : 2;
                 if (glyph == 0) glyph = text.charAt(col);
-                if (glyph != ' ') {
+                if (glyph != ' ' && glyph != '\t') {
                     String letter = String.valueOf(glyph);
                     int fg = color(foreground, col, Colour.WHITE);
                     gui.drawString(font, letter, x + (cells * w - font.width(letter)) / 2, y, fg, false);

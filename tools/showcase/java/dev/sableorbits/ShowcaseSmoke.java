@@ -33,7 +33,9 @@ public final class ShowcaseSmoke {
     public static void tick(ServerTickEvent.Post event) {
         var server = event.getServer();
         int tick = server.getTickCount();
-        if (tick < 20 || tick < after || stage == 4) return;
+        // The smoke server has no players. Simulate the operator staying at the ground console.
+        server.overworld().resetEmptyTime();
+        if (tick < 20 || tick < after || stage == 5) return;
         if (tick > 1400) {
             System.err.println("SHOWCASE_TIMEOUT stage=" + stage);
             server.halt(false);
@@ -62,26 +64,45 @@ public final class ShowcaseSmoke {
             if (text.isBlank()) return;
             var chinese = new String(text.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
             if (!chinese.contains("已连接卫星")) throw new IllegalStateException("Missing Chinese status: " + chinese);
-            computer.queueEvent("char", new Object[]{"3"});
+            computer.queueEvent("char", new Object[]{"7"});
             System.out.println("SHOWCASE_LINK_OK");
             stage++;
-        } else if (stage == 1 && "Lab photo".equals(computer.getLabel())) {
+        } else if (stage == 1 && tick >= 440 && "Lab linked".equals(computer.getLabel())) {
+            var screen = computer.getTerminalState().create();
+            String engine = decode(screen.getLine(13).toString());
+            String output = decode(screen.getLine(14).toString());
+            if (!engine.startsWith("推进器 #") || !output.equals("输出   30%"))
+                throw new IllegalStateException("Unexpected pulse display: " + engine + " / " + output);
+            System.out.println("SHOWCASE_PULSE " + engine + " " + output);
+            var craft = SubLevelContainer.getContainer(space).getSubLevel(flight.craft);
+            var at = craft.getPlot().getCenterBlock().below();
+            var onboard = (AbstractComputerBlockEntity) space.getBlockEntity(at);
+            if (!space.players().isEmpty() || onboard.getServerComputer() == null || !onboard.getServerComputer().isOn())
+                throw new IllegalStateException("Satellite console stopped while Space was empty");
+            System.out.println("SHOWCASE_IDLE_OK tick=" + tick);
+            computer.queueEvent("char", new Object[]{"3"});
+            stage++;
+        } else if (stage == 2 && "Lab photo".equals(computer.getLabel())) {
             checkPrint(server.overworld(), flight);
             computer.queueEvent("char", new Object[]{"1"});
             computer.queueEvent("char", new Object[]{"2"});
             System.out.println("SHOWCASE_PHOTO_OK");
             stage++;
-        } else if (stage == 2 && flight.radius == 42 && flight.eccentricity == 0.1) {
+        } else if (stage == 3 && flight.radius == 42 && flight.eccentricity == 0.1) {
             computer.queueEvent("char", new Object[]{"8"});
             System.out.println("SHOWCASE_ORBIT_OK");
             stage++;
-        } else if (stage == 3 && flight.radius == 32 && flight.eccentricity == 0) {
+        } else if (stage == 4 && flight.radius == 32 && flight.eccentricity == 0) {
             stage++;
             server.saveEverything(false, true, true);
             System.out.println("SHOWCASE_COMPLETE");
             server.halt(false);
         } else return;
         after = tick + 8;
+    }
+
+    private static String decode(String raw) {
+        return new String(raw.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8).strip();
     }
 
     private static void checkPrint(ServerLevel ground, Satellite flight) {

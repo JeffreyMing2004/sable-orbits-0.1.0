@@ -164,6 +164,10 @@ public final class SableOrbits {
         SolarSystem solar = system(level, container);
         if (!level.players().isEmpty()) solar.generate(container);
         if (!solar.exists()) return;
+        // Sable's persistent tickets keep the plots loaded. Vanilla still stops ticking
+        // their block entities after 300 empty ticks, which times out the CC receiver.
+        if (COMPUTERS && level.players().isEmpty() && (solar.flight.craft != null || !solar.users.craft.isEmpty()))
+            level.resetEmptyTime();
         int serverTick = level.getServer().getTickCount();
         if (serverTick % 4 == 0 || level.tickRateManager().isFrozen() && level.tickRateManager().runsNormally()) {
             solar.updateBelt(container);
