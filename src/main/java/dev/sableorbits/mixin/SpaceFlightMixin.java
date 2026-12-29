@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.SableOrbits;
+import dev.sableorbits.GravityFields;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,6 +13,6 @@ abstract class SpaceFlightMixin {
             target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;isAlwaysFlying()Z"), require = 2)
     private boolean keepCreativeFlight(MultiPlayerGameMode mode) {
         LocalPlayer player = (LocalPlayer) (Object) this;
-        return mode.isAlwaysFlying() || player.isCreative() && SableOrbits.isSpace(player.level());
+        return mode.isAlwaysFlying() || player.isCreative() && GravityFields.vacuum(player);
     }
 }

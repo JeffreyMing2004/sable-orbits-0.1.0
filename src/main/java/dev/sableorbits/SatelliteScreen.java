@@ -68,6 +68,11 @@ final class SatelliteScreen extends AbstractContainerScreen<SatelliteMenu> {
     @Override
     protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
         g.drawString(font, title, 10, 10, TEXT, false);
+        int percent = menu.charge.get();
+        g.drawString(font, Component.translatable("satellite.energy", percent), 10, 140,
+                percent < 15 ? 0xffaa2222 : TEXT, false);
+        g.fill(116, 141, 218, 148, 0xff373737);
+        g.fill(117, 142, 117 + percent, 147, percent < 15 ? 0xffcc4333 : 0xff63bb45);
         int tenths = (menu.massHigh.get() << 16) | (menu.massLow.get() & 0xffff);
         var mass = Component.translatable("satellite.mass", String.format(Locale.ROOT, "%.1f", tenths / 10.0));
         g.drawString(font, mass, 218 - font.width(mass), 10, TEXT, false);

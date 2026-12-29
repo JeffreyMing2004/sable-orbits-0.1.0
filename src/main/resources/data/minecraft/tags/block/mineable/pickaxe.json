@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "sable_orbits:thruster",
-    "sable_orbits:creative_thruster"
+    "sable_orbits:creative_thruster",
+    "sable_orbits:satellite_fabricator",
+    "sable_orbits:satellite_core",
+    "sable_orbits:satellite_wing",
+    "sable_orbits:gravity_generator"
   ]
 }

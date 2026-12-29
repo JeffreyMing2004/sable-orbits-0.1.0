@@ -1,0 +1,55 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "minecraft:block/lodestone_side",
+    "frame": "minecraft:block/lodestone_side",
+    "top": "minecraft:block/lodestone_top",
+    "band": "minecraft:block/oxidized_cut_copper",
+    "core": "minecraft:block/sea_lantern",
+    "base": "minecraft:block/polished_deepslate"
+  },
+  "elements": [
+    {
+      "name": "lower housing", "from": [0, 0, 0], "to": [16, 5, 16],
+      "faces": {
+        "north": { "texture": "#frame", "cullface": "north" },
+        "south": { "texture": "#frame", "cullface": "south" },
+        "east": { "texture": "#frame", "cullface": "east" },
+        "west": { "texture": "#frame", "cullface": "west" },
+        "down": { "texture": "#base", "cullface": "down" },
+        "up": { "texture": "#base" }
+      }
+    },
+    {
+      "name": "induction coil", "from": [1, 5, 1], "to": [15, 11, 15],
+      "faces": {
+        "north": { "texture": "#core" },
+        "south": { "texture": "#core" },
+        "east": { "texture": "#core" },
+        "west": { "texture": "#core" }
+      }
+    },
+    {
+      "name": "copper band", "from": [0.5, 7, 0.5], "to": [15.5, 9, 15.5],
+      "faces": {
+        "north": { "texture": "#band" },
+        "south": { "texture": "#band" },
+        "east": { "texture": "#band" },
+        "west": { "texture": "#band" },
+        "down": { "texture": "#band" },
+        "up": { "texture": "#band" }
+      }
+    },
+    {
+      "name": "upper housing", "from": [0, 11, 0], "to": [16, 16, 16],
+      "faces": {
+        "north": { "texture": "#frame", "cullface": "north" },
+        "south": { "texture": "#frame", "cullface": "south" },
+        "east": { "texture": "#frame", "cullface": "east" },
+        "west": { "texture": "#frame", "cullface": "west" },
+        "down": { "texture": "#base" },
+        "up": { "texture": "#top", "cullface": "up" }
+      }
+    }
+  ]
+}

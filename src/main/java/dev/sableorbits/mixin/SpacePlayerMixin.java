@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.SableOrbits;
+import dev.sableorbits.GravityFields;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,11 +14,11 @@ abstract class SpacePlayerMixin {
     // sources of vertical input without clearing impulses already on the player.
     @Inject(method = {"isAffectedByFluids", "isSwimming", "tryToStartFallFlying"}, at = @At("HEAD"), cancellable = true)
     private void disableVerticalInput(CallbackInfoReturnable<Boolean> result) {
-        if (SableOrbits.isSpace(((Player) (Object) this).level())) result.setReturnValue(false);
+        if (GravityFields.vacuum((Player) (Object) this)) result.setReturnValue(false);
     }
 
     @Inject(method = "jumpFromGround", at = @At("HEAD"), cancellable = true)
     private void disableJump(CallbackInfo ci) {
-        if (SableOrbits.isSpace(((Player) (Object) this).level())) ci.cancel();
+        if (GravityFields.vacuum((Player) (Object) this)) ci.cancel();
     }
 }

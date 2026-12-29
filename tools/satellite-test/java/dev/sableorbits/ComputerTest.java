@@ -15,7 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Set;
 
 final class ComputerTest {
-    private static ServerComputer boot(ServerLevel level, BlockPos pos, String script) {
+    static ServerComputer boot(ServerLevel level, BlockPos pos, String script) {
         var block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("computercraft:computer_advanced"));
         level.setBlockAndUpdate(pos, block.defaultBlockState());
         var computer = ((AbstractComputerBlockEntity) level.getBlockEntity(pos)).createServerComputer();
@@ -58,6 +58,7 @@ final class ComputerTest {
             h.getLevel().setBlockAndUpdate(at, Thrusters.CREATIVE.get().defaultBlockState());
             ((ThrusterEntity) h.getLevel().getBlockEntity(at)).advanced = true;
         }
+        h.getLevel().setBlockAndUpdate(pos.below(), Thrusters.GENERATOR.get().defaultBlockState());
         var ground = boot(h.getLevel(), pos, """
                 assert(not orbit.isOnboard() and not pcall(orbit.telemetry), "ground bypass")
                 local a,b = peripheral.find("orbit_thruster")
@@ -65,6 +66,15 @@ final class ComputerTest {
                 a.setAlias("probe")
                 assert(not pcall(b.setAlias,"PROBE"),"duplicate alias")
                 a.pulse(42,3)
+                local g = assert(peripheral.find("orbit_gravity"), "gravity peripheral")
+                g.setMode("open")
+                g.setGravity(50)
+                g.setRadius(4)
+                local field = g.status()
+                assert(field.gravity == 50 and field.radius == 4 and field.id:match("^#g") and field.open, "field")
+                assert(not pcall(g.setRadius,17), "unbounded radius")
+                g.setEnabled(false)
+                assert(not g.status().active, "gravity off")
                 satcom.open(51)
                 local modem = peripheral.find("modem")
                 if not modem then sleep(0.5) modem = assert(peripheral.find("modem"), "modem missing") end

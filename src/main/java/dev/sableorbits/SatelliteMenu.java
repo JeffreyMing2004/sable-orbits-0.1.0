@@ -31,7 +31,7 @@ final class SatelliteMenu extends AbstractContainerMenu {
     private int phase;
     private boolean editedPhase;
 
-    final DataSlot type, number, distance, angle, massLow, massHigh;
+    final DataSlot type, number, distance, angle, massLow, massHigh, charge;
 
     SatelliteMenu(int id, Inventory inventory) {
         this(id, null, null, null);
@@ -53,6 +53,7 @@ final class SatelliteMenu extends AbstractContainerMenu {
         number = field(() -> selection + 1);
         distance = field(() -> radius);
         angle = field(this::degrees);
+        charge = field(() -> (int) (100 * solar.flight.power.charge / PowerBus.CAPACITY));
         massLow = field(() -> mass() & 0xffff);
         massHigh = field(() -> mass() >>> 16);
     }
@@ -109,7 +110,14 @@ final class SatelliteMenu extends AbstractContainerMenu {
                     player.displayClientMessage(Component.translatable("satellite.unavailable"), true);
                     return false;
                 }
-                if (!target.id().equals(solar.flight.target) || radius != solar.flight.radius || editedPhase) {
+                if (!target.id().equals(solar.flight.target) || radius != solar.flight.radius || editedPhase
+                        || !"orbit".equals(solar.flight.mission) || !"level".equals(solar.flight.attitude)
+                        || solar.flight.eccentricity != 0 || solar.flight.inclination != 0 || solar.flight.node != 0
+                        || !solar.flight.avoid) {
+                    if (!solar.flight.spend(12)) {
+                        player.displayClientMessage(Component.translatable("satellite.empty"), true);
+                        return false;
+                    }
                     var center = SableOrbits.center(body);
                     player.level().playSound(null, center.x, center.y, center.z,
                             SatelliteSounds.BURN.get(), SoundSource.BLOCKS, 0.55f, 1);

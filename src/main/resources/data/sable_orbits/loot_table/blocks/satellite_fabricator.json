@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"sable_orbits:satellite_fabricator"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

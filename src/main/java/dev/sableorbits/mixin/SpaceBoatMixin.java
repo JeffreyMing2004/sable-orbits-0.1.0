@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.SableOrbits;
+import dev.sableorbits.GravityFields;
 import net.minecraft.world.entity.vehicle.Boat;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +12,6 @@ abstract class SpaceBoatMixin {
     @Inject(method = "floatBoat", at = @At("HEAD"), cancellable = true)
     private void coastInVacuum(CallbackInfo ci) {
         Boat boat = (Boat) (Object) this;
-        if (SableOrbits.isSpace(boat.level()) && !boat.isInWater() && !boat.onGround()) ci.cancel();
+        if (GravityFields.vacuum(boat) && !boat.isInWater() && !boat.onGround()) ci.cancel();
     }
 }

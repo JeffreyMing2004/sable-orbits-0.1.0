@@ -1,4 +1,5 @@
 {
+  "fabricate": {"subtitle": "subtitles.sable_orbits.fabricate", "sounds": ["sable_orbits:satellite/fabricate"]},
   "satellite.jet": {
     "subtitle": "subtitles.sable_orbits.satellite.jet",
     "sounds": [

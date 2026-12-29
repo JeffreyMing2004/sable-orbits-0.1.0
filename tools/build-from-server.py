@@ -68,7 +68,8 @@ with TemporaryDirectory() as scratch:
     subprocess.run([tool('javac'),'--release','21','-proc:none','-encoding','UTF-8','-cp',cp,'-d',str(classes),
         *(str(f) for f in sorted((project/'src/main/java').rglob('*.java'))
           if f.name not in {'SpaceRenderer.java', 'SpaceFlightMixin.java', 'ThrusterClient.java',
-                            'ThrusterScreen.java', 'SatelliteScreen.java', 'ThrusterPonder.java'})], check=True)
+                            'ThrusterScreen.java', 'SatelliteScreen.java', 'ThrusterPonder.java',
+                            'MachineScreen.java', 'GravityScreen.java', 'GravityRenderer.java'})], check=True)
     subprocess.run([tool('jar'),'--create','--file',str(out),'-C',str(classes),'.',
         '-C',str(project/'src/main/resources'),'.','-C',str(project),'LICENSE'],check=True)
 print(out.name)

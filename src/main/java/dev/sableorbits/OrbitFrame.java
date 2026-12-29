@@ -48,7 +48,9 @@ record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
             double mass = body.getMassTracker().getMass();
             if (mass <= 0 || !Double.isFinite(mass)) continue;
             Celestial type = solar.typeOf(body);
-            if (type == null) {
+            // Player satellites compete for the same bounded prediction slots as
+            // other custom builds. Do not replace the single named satellite.
+            if (type == null || type == Celestial.SATELLITE && !body.getUniqueId().equals(solar.flight.craft)) {
                 structures.add(body);
                 if (structures.size() > MAX_STRUCTURES) structures.remove();
                 continue;
