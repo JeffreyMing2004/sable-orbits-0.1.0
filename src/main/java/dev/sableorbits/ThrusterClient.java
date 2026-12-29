@@ -16,6 +16,7 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 public final class ThrusterClient {
     @SubscribeEvent
     public static void screens(RegisterMenuScreensEvent event) {
+        event.register(Thrusters.SATELLITE_MENU.get(), SatelliteScreen::new);
         event.register(Thrusters.MENU.get(), ThrusterScreen::new);
     }
 

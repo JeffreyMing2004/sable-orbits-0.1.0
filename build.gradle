@@ -32,8 +32,12 @@ def extractModApis = tasks.register('extractModApis', Sync) {
     into modApiDir
 }
 dependencies {
+    testImplementation 'org.joml:joml:1.10.5'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     bundledMods('maven.modrinth:create:UjX6dr61') { transitive = false }
     bundledMods('maven.modrinth:T9PomCSv:fg9dTRz9') { transitive = false }
     compileOnly(files(fileTree(modApiDir) { include '**/*.jar' }).builtBy(extractModApis))
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+test { useJUnitPlatform() }

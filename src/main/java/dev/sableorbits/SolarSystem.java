@@ -1,7 +1,9 @@
 package dev.sableorbits;
 
 import dev.ryanhcode.sable.api.SubLevelHelper;
+import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
@@ -39,14 +41,18 @@ final class SolarSystem {
     private final Map<UUID, Integration> integrated = new HashMap<>();
     private final Map<UUID, SystemSnapshot> frozenViewers = new HashMap<>();
     private final BeltData belt;
+    final Satellite flight;
 
     SolarSystem(ServerSubLevelContainer container) {
         belt = BeltData.get(container.getLevel());
+        flight = Satellite.get(container.getLevel());
         container.getAllTickets().forEach((uuid, info) -> {
             for (var ticket : info.tickets()) {
                 if (!ticket.type().equals(ORBIT)) continue;
                 String name = (String) ticket.key();
-                members.put(uuid, Celestial.byId(name));
+                Celestial type = Celestial.byId(name);
+                members.put(uuid, type);
+                if (type == SATELLITE) flight.craft = uuid;
                 if (belt.dormant.remove(uuid) != null) belt.setDirty();
             }
         });
@@ -150,7 +156,10 @@ final class SolarSystem {
     private record Orbit(Celestial type, Elements elements) {}
 
     void generate(ServerSubLevelContainer container) {
-        if (exists()) return;
+        if (exists()) {
+            if (flight.craft == null) launch(container);
+            return;
+        }
         List<Seed> system = new ArrayList<>();
         system.add(create(container, SUN));
         List<Orbit> orbits = new ArrayList<>();
@@ -175,8 +184,59 @@ final class SolarSystem {
             innerMass = recenter(system);
         }
         place(container, system);
+        launch(container);
         Seed sun = system.getFirst();
         belt.generate(container.getLevel(), SableOrbits.center(sun.body), sun.velocity, sun.mass());
+    }
+
+    private void launch(ServerSubLevelContainer container) {
+        ServerSubLevel earth = find(container, EARTH);
+        if (earth == null || earth.getMassTracker().isInvalid()) return;
+        Seed craft = create(container, SATELLITE);
+        flight.craft = craft.body.getUniqueId();
+        flight.configure(earth.getUniqueId(), StationKeeping.DEFAULT_RADIUS, 0);
+        double speed = flight.radius * StationKeeping.rate(EARTH, earth.getMassTracker().getMass(),
+                craft.mass(), flight.radius);
+        craft.position.set(SableOrbits.center(earth)).add(flight.radius, -HEIGHT, 0);
+        container.physicsSystem().getPipeline().getLinearVelocity(earth, craft.velocity);
+        craft.velocity.z += speed;
+        place(container, List.of(craft));
+    }
+
+    record Target(UUID id, Celestial type, int minimum) {}
+
+    // Only enumerate and sort the two belts when a player actually opens a menu.
+    List<Target> targets(ServerSubLevelContainer container) {
+        List<Target> targets = new ArrayList<>();
+        members.forEach((id, type) -> {
+            if (type == SATELLITE || !(container.getSubLevel(id) instanceof ServerSubLevel body)
+                    || body.isRemoved() || body.getMassTracker().isInvalid()) return;
+            int side = type == WATER ? WaterPlanet.side(body) : type.side;
+            int minimum = side > 0 ? (int) Math.ceil(Math.sqrt(3) * side / 2) + 3 : type.fragment() ? 6 : 10;
+            targets.add(new Target(id, type, minimum));
+        });
+        for (var rock : dormant()) targets.add(new Target(rock.id(), rock.type(), 6));
+        targets.sort(Comparator.comparing((Target t) -> t.type.fragment())
+                .thenComparing(Target::type).thenComparing(Target::id));
+        return targets;
+    }
+
+    boolean available(ServerSubLevelContainer container, Target target) {
+        if (belt.dormant.containsKey(target.id)) return true;
+        return members.get(target.id) == target.type && target.type != SATELLITE
+                && container.getSubLevel(target.id) instanceof ServerSubLevel body
+                && !body.isRemoved() && !body.getMassTracker().isInvalid();
+    }
+
+    void guide(ServerSubLevel body, Vector3d center, double mass, Vector3d impulse,
+               PhysicsPipeline pipeline, double dt) {
+        UUID id = flight.target;
+        if (id == null || !body.getUniqueId().equals(flight.craft)) return;
+        BeltData.Rock rock = belt.dormant.get(id);
+        Celestial type = rock == null ? members.get(id) : rock.type();
+        var container = SubLevelContainer.getContainer(body.getLevel());
+        ServerSubLevel host = container.getSubLevel(id) instanceof ServerSubLevel b ? b : null;
+        flight.correct(body, center, mass, impulse, host, type, rock, pipeline, dt);
     }
 
     private State addFamily(ServerSubLevelContainer container, List<Seed> system, Orbit orbit, double innerMass) {
@@ -451,7 +511,7 @@ final class SolarSystem {
             int side = type == WATER ? WaterPlanet.side(body) : type.side;
             long pieces = side == 0 ? FragmentPieces.mask(body, type) : 0;
             entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, side)),
-                    new Quaternionf(pose.orientation()), pieces, side));
+                    new Quaternionf(pose.orientation()), pieces, side, type == SATELLITE ? flight.jets() : 0));
         });
         return new SystemSnapshot(entries);
     }

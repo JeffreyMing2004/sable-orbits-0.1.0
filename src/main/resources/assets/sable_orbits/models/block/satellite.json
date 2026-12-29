@@ -1,0 +1,244 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "minecraft:block/iron_block",
+    "shell": "minecraft:block/iron_block",
+    "foil": "minecraft:block/gold_block",
+    "dark": "minecraft:block/black_concrete",
+    "rim": "minecraft:block/netherite_block",
+    "glow": "minecraft:block/sea_lantern"
+  },
+  "elements": [
+    {
+      "name": "panel spar", "from": [0, 5, 7], "to": [16, 6, 9],
+      "faces": {
+        "up": { "texture": "#foil" },
+        "down": { "texture": "#foil" },
+        "north": { "texture": "#foil" },
+        "south": { "texture": "#foil" },
+        "west": { "texture": "#foil" },
+        "east": { "texture": "#foil" }
+      }
+    },
+    {
+      "name": "flight computer", "from": [2, 2, 2], "to": [14, 14, 14],
+      "faces": {
+        "up": { "texture": "#shell" },
+        "down": { "texture": "#shell" },
+        "north": { "texture": "#shell" },
+        "south": { "texture": "#shell" },
+        "west": { "texture": "#shell" },
+        "east": { "texture": "#shell" }
+      }
+    },
+    {
+      "name": "equatorial band", "from": [1.5, 6.5, 1.5], "to": [14.5, 9.5, 14.5],
+      "faces": {
+        "up": { "texture": "#foil" },
+        "down": { "texture": "#foil" },
+        "north": { "texture": "#foil" },
+        "south": { "texture": "#foil" },
+        "west": { "texture": "#foil" },
+        "east": { "texture": "#foil" }
+      }
+    },
+    {
+      "name": "west collar", "from": [0.5, 8.5, 5.5], "to": [2.5, 13.5, 10.5],
+      "faces": {
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" },
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "west throat", "from": [0.1, 9.5, 6.5], "to": [0.5, 12.5, 9.5],
+      "faces": {
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" },
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "west ion grid", "from": [0, 10, 7], "to": [0.1, 12, 9],
+      "faces": {
+        "up": { "texture": "#glow" },
+        "down": { "texture": "#glow" },
+        "north": { "texture": "#glow" },
+        "south": { "texture": "#glow" },
+        "west": { "texture": "#glow" },
+        "east": { "texture": "#glow" }
+      }
+    },
+    {
+      "name": "down collar", "from": [5.5, 0.5, 5.5], "to": [10.5, 2.5, 10.5],
+      "faces": {
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" },
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "down throat", "from": [6.5, 0.1, 6.5], "to": [9.5, 0.5, 9.5],
+      "faces": {
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" },
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "down ion grid", "from": [7, 0, 7], "to": [9, 0.1, 9],
+      "faces": {
+        "up": { "texture": "#glow" },
+        "down": { "texture": "#glow" },
+        "north": { "texture": "#glow" },
+        "south": { "texture": "#glow" },
+        "west": { "texture": "#glow" },
+        "east": { "texture": "#glow" }
+      }
+    },
+    {
+      "name": "north collar", "from": [5.5, 5.5, 0.5], "to": [10.5, 10.5, 2.5],
+      "faces": {
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" },
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "north throat", "from": [6.5, 6.5, 0.1], "to": [9.5, 9.5, 0.5],
+      "faces": {
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" },
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "north ion grid", "from": [7, 7, 0], "to": [9, 9, 0.1],
+      "faces": {
+        "up": { "texture": "#glow" },
+        "down": { "texture": "#glow" },
+        "north": { "texture": "#glow" },
+        "south": { "texture": "#glow" },
+        "west": { "texture": "#glow" },
+        "east": { "texture": "#glow" }
+      }
+    },
+    {
+      "name": "east collar", "from": [13.5, 8.5, 5.5], "to": [15.5, 13.5, 10.5],
+      "faces": {
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" },
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "east throat", "from": [15.5, 9.5, 6.5], "to": [15.9, 12.5, 9.5],
+      "faces": {
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" },
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "east ion grid", "from": [15.9, 10, 7], "to": [16, 12, 9],
+      "faces": {
+        "up": { "texture": "#glow" },
+        "down": { "texture": "#glow" },
+        "north": { "texture": "#glow" },
+        "south": { "texture": "#glow" },
+        "west": { "texture": "#glow" },
+        "east": { "texture": "#glow" }
+      }
+    },
+    {
+      "name": "up collar", "from": [5.5, 13.5, 5.5], "to": [10.5, 15.5, 10.5],
+      "faces": {
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" },
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "up throat", "from": [6.5, 15.5, 6.5], "to": [9.5, 15.9, 9.5],
+      "faces": {
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" },
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "up ion grid", "from": [7, 15.9, 7], "to": [9, 16, 9],
+      "faces": {
+        "up": { "texture": "#glow" },
+        "down": { "texture": "#glow" },
+        "north": { "texture": "#glow" },
+        "south": { "texture": "#glow" },
+        "west": { "texture": "#glow" },
+        "east": { "texture": "#glow" }
+      }
+    },
+    {
+      "name": "south collar", "from": [5.5, 5.5, 13.5], "to": [10.5, 10.5, 15.5],
+      "faces": {
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" },
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "south throat", "from": [6.5, 6.5, 15.5], "to": [9.5, 9.5, 15.9],
+      "faces": {
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" },
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "south ion grid", "from": [7, 7, 15.9], "to": [9, 9, 16],
+      "faces": {
+        "up": { "texture": "#glow" },
+        "down": { "texture": "#glow" },
+        "north": { "texture": "#glow" },
+        "south": { "texture": "#glow" },
+        "west": { "texture": "#glow" },
+        "east": { "texture": "#glow" }
+      }
+    }
+  ]
+}
