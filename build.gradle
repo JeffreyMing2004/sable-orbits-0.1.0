@@ -8,6 +8,7 @@ base { archivesName = 'sable-orbits-neoforge-1.21.1' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories {
     mavenCentral()
+    maven { url 'https://maven.squiddev.cc'; content { includeGroup 'cc.tweaked' } }
     maven { url 'https://maven.ryanhcode.dev/releases'; content { includeGroup 'dev.ryanhcode.sable'; includeGroup 'dev.ryanhcode.sable-companion' } }
     maven { url 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
 }
@@ -32,6 +33,17 @@ def extractModApis = tasks.register('extractModApis', Sync) {
     into modApiDir
 }
 dependencies {
+    implementation(jarJar('cc.tweaked:cobalt:0.9.10')) {
+        version { strictly '[0.9.10,0.10)'; prefer '0.9.10' }
+    }
+    compileOnly('maven.modrinth:cc-tweaked:1fBwB1Up') { transitive = false }
+    if (project.hasProperty('cc')) {
+        runtimeOnly('maven.modrinth:cc-tweaked:1fBwB1Up') { transitive = false }
+        runtimeOnly('maven.modrinth:cc-sable:j0UWQoMG') { transitive = false }
+    } else {
+        // Development runs load loose classes, so the release jar's nested library is absent.
+        additionalRuntimeClasspath 'cc.tweaked:cobalt:0.9.10'
+    }
     testImplementation 'org.joml:joml:1.10.5'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

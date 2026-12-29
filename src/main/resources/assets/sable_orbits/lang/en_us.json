@@ -50,6 +50,8 @@
   "satellite.body.water": "Water Planet",
   "block.sable_orbits.thruster": "Lava Thruster",
   "block.sable_orbits.creative_thruster": "Creative Thruster",
+  "thruster.manual": "Manual mode",
+  "thruster.advanced": "Advanced mode · Lua control",
   "thruster.full": "Not enough room for a full bucket",
   "thruster.no_fuel": "Creative thrusters need no fuel",
   "thruster.power": "Throttle",

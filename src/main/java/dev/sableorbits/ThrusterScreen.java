@@ -17,11 +17,12 @@ final class ThrusterScreen extends AbstractContainerScreen<ThrusterMenu> {
     private static final int CYAN = 0xff70ddeb;
     private static final int INSET = 0xff101820;
     private PowerSlider slider;
+    private Control advanced;
 
     ThrusterScreen(ThrusterMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 254;
-        imageHeight = 188;
+        imageHeight = 214;
     }
 
     private static Component label(String name) {
@@ -31,6 +32,8 @@ final class ThrusterScreen extends AbstractContainerScreen<ThrusterMenu> {
     @Override
     protected void init() {
         super.init();
+        advanced = addRenderableWidget(new Control(14, 184, 226, label("manual"),
+                () -> send(ThrusterMenu.ADVANCED), -2));
         slider = addRenderableWidget(new PowerSlider());
         addRenderableWidget(new Control(14, 51, 20, Component.literal("−"), () -> setPower(slider.percent() - 1), -1));
         addRenderableWidget(new Control(220, 51, 20, Component.literal("+"), () -> setPower(slider.percent() + 1), -1));
@@ -50,6 +53,9 @@ final class ThrusterScreen extends AbstractContainerScreen<ThrusterMenu> {
 
     @Override
     protected void containerTick() {
+        int serial = (menu.high.get() << 16) | (menu.low.get() & 65535);
+        advanced.setMessage(Component.literal(EngineNames.id(serial) + "  ")
+                .append(label(menu.advanced.get() == 1 ? "advanced" : "manual")));
         if (!isDragging()) slider.sync(menu.throttle.get());
     }
 
@@ -72,10 +78,10 @@ final class ThrusterScreen extends AbstractContainerScreen<ThrusterMenu> {
     protected void renderBg(GuiGraphics g, float partial, int mouseX, int mouseY) {
         int x = leftPos;
         int y = topPos;
-        g.fill(x + 2, y + 3, x + 256, y + 191, 0x75000000);
-        g.fill(x, y, x + 254, y + 188, 0xff11151a);
-        g.fillGradient(x + 1, y + 1, x + 253, y + 187, 0xff957451, 0xff564b40);
-        g.fill(x + 3, y + 3, x + 251, y + 185, 0xff253039);
+        g.fill(x + 2, y + 3, x + 256, y + 217, 0x75000000);
+        g.fill(x, y, x + 254, y + 214, 0xff11151a);
+        g.fillGradient(x + 1, y + 1, x + 253, y + 213, 0xff957451, 0xff564b40);
+        g.fill(x + 3, y + 3, x + 251, y + 211, 0xff253039);
         g.fill(x + 4, y + 4, x + 250, y + 29, 0xff36434b);
         g.fill(x + 4, y + 29, x + 250, y + 30, INSET);
         g.fill(x + 10, y + 125, x + 244, y + 179, INSET);
@@ -126,7 +132,7 @@ final class ThrusterScreen extends AbstractContainerScreen<ThrusterMenu> {
 
         @Override
         public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
-            boolean selected = mode == menu.local.get();
+            boolean selected = mode == -2 ? menu.advanced.get() == 1 : mode == menu.local.get();
             int x = getX(), y = getY();
             g.fill(x, y, x + width, y + height, isHoveredOrFocused() ? TEXT : selected ? CYAN : 0xff68777e);
             g.fill(x + 1, y + 1, x + width - 1, y + height - 1, selected ? 0xff21535d : 0xff35424b);

@@ -2,6 +2,7 @@
   "parent": "minecraft:block/block",
   "textures": {
     "particle": "minecraft:block/iron_block",
+    "lens": "minecraft:block/light_blue_stained_glass",
     "shell": "minecraft:block/iron_block",
     "foil": "minecraft:block/gold_block",
     "dark": "minecraft:block/black_concrete",
@@ -9,6 +10,20 @@
     "glow": "minecraft:block/sea_lantern"
   },
   "elements": [
+    {
+      "name": "camera bezel", "from": [3, 10, 1.25], "to": [6, 13, 2],
+      "faces": {
+        "north": { "texture": "#dark" }, "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" }, "west": { "texture": "#rim" }, "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "one pixel camera window", "from": [4, 11, 1], "to": [5, 12, 1.25],
+      "faces": {
+        "north": { "uv": [0, 0, 16, 16], "texture": "#lens" },
+        "up": { "texture": "#glow" }, "east": { "texture": "#glow" }
+      }
+    },
     {
       "name": "panel spar", "from": [0, 5, 7], "to": [16, 6, 9],
       "faces": {
