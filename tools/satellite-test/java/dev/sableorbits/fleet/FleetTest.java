@@ -3,6 +3,7 @@ package dev.sableorbits.fleet;
 import dan200.computercraft.shared.computer.blocks.AbstractComputerBlockEntity;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.ticket.SubLevelLoadingTicketType;
+import dev.sableorbits.test.TerminalText;
 import dev.sableorbits.thruster.ThrusterEntity;
 import dev.sableorbits.universe.SolarSystem;
 import net.minecraft.core.Direction;
@@ -52,7 +53,7 @@ public final class FleetTest {
             if ((allSizes || testRefuel) && cc != null) {
                 var term = cc.getTerminalState().create();
                 for (int row = 0; row < term.getHeight(); row++) {
-                    var line = term.getLine(row).toString().trim();
+                    var line = TerminalText.line(term, row);
                     if (!line.isEmpty()) System.out.println("FLEET_LUA " + id + " " + line);
                 }
             }

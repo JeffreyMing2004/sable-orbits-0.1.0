@@ -4,7 +4,7 @@ allprojects {
     def withCC = project.hasProperty('cc')
     layout.buildDirectory = withCC ? 'build/gametest-cc' : 'build/gametest'
     afterEvaluate {
-        sourceSets.main.java.srcDir 'tools/satellite-test/java'
+        sourceSets.main.java.srcDirs 'tools/test-support/java', 'tools/satellite-test/java'
         sourceSets.main.resources.srcDir 'tools/satellite-test/resources'
         def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
         neoForge.runs.server.gameDirectory.set(game)

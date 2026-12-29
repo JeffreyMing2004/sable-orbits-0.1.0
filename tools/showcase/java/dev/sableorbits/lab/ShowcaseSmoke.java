@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.sableorbits.SableOrbits;
 import dev.sableorbits.imaging.PhotoPrint;
 import dev.sableorbits.satellite.Satellite;
+import dev.sableorbits.test.TerminalText;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -23,8 +24,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-
-import java.nio.charset.StandardCharsets;
 
 /** Opt-in only. Drive the same keys used in the player-facing Flight Lab. */
 @EventBusSubscriber(modid = SableOrbits.ID)
@@ -51,7 +50,7 @@ public final class ShowcaseSmoke {
         if (tick % 200 == 0) {
             var screen = computer.getTerminalState().create();
             for (int line = 0; line < screen.getHeight(); line++) {
-                var text = screen.getLine(line).toString().strip();
+                var text = TerminalText.line(screen, line);
                 if (!text.isEmpty()) System.out.println("SHOWCASE_DESK " + text);
             }
         }
@@ -61,17 +60,16 @@ public final class ShowcaseSmoke {
                     || !ground.getSharedSpawnPos().equals(new BlockPos(0, -60, 3)))
                 throw new IllegalStateException("Incorrect Flight Lab world settings");
             // The label change can reach the server one tick before the refreshed terminal.
-            var text = computer.getTerminalState().create().getLine(11).toString();
-            if (text.isBlank()) return;
-            var chinese = decode(text);
+            var chinese = TerminalText.line(computer.getTerminalState().create(), 11);
+            if (chinese.isEmpty()) return;
             if (!chinese.contains("已连接卫星")) throw new IllegalStateException("Missing Chinese status: " + chinese);
             computer.queueEvent("char", new Object[]{"7"});
             System.out.println("SHOWCASE_LINK_OK");
             stage++;
         } else if (stage == 1 && tick >= 440 && "Lab linked".equals(computer.getLabel())) {
             var screen = computer.getTerminalState().create();
-            String engine = decode(screen.getLine(13).toString());
-            String output = decode(screen.getLine(14).toString());
+            String engine = TerminalText.line(screen, 13);
+            String output = TerminalText.line(screen, 14);
             if (!engine.startsWith("推进器 #") || !output.equals("输出   30%"))
                 throw new IllegalStateException("Unexpected pulse display: " + engine + " / " + output);
             System.out.println("SHOWCASE_PULSE " + engine + " " + output);
@@ -100,10 +98,6 @@ public final class ShowcaseSmoke {
             server.halt(false);
         } else return;
         after = tick + 8;
-    }
-
-    private static String decode(String raw) {
-        return new String(raw.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8).strip();
     }
 
     private static void checkPrint(ServerLevel ground, Satellite flight) {

@@ -3,6 +3,7 @@ package dev.sableorbits.satellite;
 import dan200.computercraft.shared.computer.blocks.AbstractComputerBlockEntity;
 import dan200.computercraft.shared.computer.core.ServerComputer;
 import dev.sableorbits.gravity.GravityDevices;
+import dev.sableorbits.test.TerminalText;
 import dev.sableorbits.thruster.ThrusterEntity;
 import dev.sableorbits.thruster.Thrusters;
 import net.minecraft.core.BlockPos;
@@ -118,7 +119,7 @@ final class ComputerTest {
                 for (var pc : new ServerComputer[]{onboard, ground}) {
                     var screen = pc.getTerminalState().create();
                     for (int row = 0; row < screen.getHeight(); row++) {
-                        var line = screen.getLine(row).toString().trim();
+                        var line = TerminalText.line(screen, row);
                         if (!line.isEmpty()) System.out.println("CC_TEST " + pc.getID() + " " + line);
                     }
                 }
