@@ -1,0 +1,20 @@
+{
+  "satellite.jet": {
+    "subtitle": "subtitles.sable_orbits.satellite.jet",
+    "sounds": [
+      "sable_orbits:satellite/jet"
+    ]
+  },
+  "satellite.burn": {
+    "subtitle": "subtitles.sable_orbits.satellite.burn",
+    "sounds": [
+      "sable_orbits:satellite/burn"
+    ]
+  },
+  "satellite.confirm": {
+    "subtitle": "subtitles.sable_orbits.satellite.confirm",
+    "sounds": [
+      "sable_orbits:satellite/confirm"
+    ]
+  }
+}
