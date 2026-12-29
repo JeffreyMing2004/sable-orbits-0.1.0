@@ -2,6 +2,7 @@ package dev.sableorbits.mixin;
 
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.sableorbits.FragmentPieces;
+import dev.sableorbits.OrbitPrecision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,7 +12,20 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = ServerLevelPlot.class, remap = false)
-abstract class FragmentPlotMixin implements FragmentPieces.Plot {
+abstract class FragmentPlotMixin implements FragmentPieces.Plot, OrbitPrecision.Plot {
+    @Unique
+    private OrbitPrecision sableOrbits$motion;
+
+    @Override
+    public OrbitPrecision sableOrbits$motion() {
+        return sableOrbits$motion;
+    }
+
+    @Override
+    public void sableOrbits$motion(OrbitPrecision motion) {
+        sableOrbits$motion = motion;
+    }
+
     @Unique
     private FragmentPieces sableOrbits$pieces;
 

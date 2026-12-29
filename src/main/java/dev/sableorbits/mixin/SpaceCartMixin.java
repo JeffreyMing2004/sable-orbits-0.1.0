@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.SableOrbits;
+import dev.sableorbits.GravityFields;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class SpaceCartMixin {
     @Inject(method = "getDragAir", at = @At("HEAD"), cancellable = true)
     private void coastInVacuum(CallbackInfoReturnable<Double> result) {
-        if (SableOrbits.isSpace(((AbstractMinecart) (Object) this).level())) result.setReturnValue(1.0);
+        if (GravityFields.vacuum((AbstractMinecart) (Object) this)) result.setReturnValue(1.0);
     }
 }

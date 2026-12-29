@@ -7,6 +7,7 @@ assert(type(authorize) == "function", "Write /uplink.lua first")
 local channel = tonumber(...) or 4815
 local commands = {
   status = orbit.telemetry, inspect = orbit.inspect,
+  power = orbit.power, plan = orbit.plan, relative = orbit.relative, link = satcom.link,
   track = function(body) orbit.attitude("track", body) end,
   resume = function() orbit.fly("orbit") orbit.attitude("level") orbit.setAvoidance(true) end,
   orbit = orbit.setOrbit,

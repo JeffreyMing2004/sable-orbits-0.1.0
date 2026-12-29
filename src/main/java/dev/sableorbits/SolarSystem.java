@@ -38,14 +38,26 @@ final class SolarSystem {
     private static final double WAKE_DISTANCE = 48 * 48;
     private static final double SLEEP_DISTANCE = 72 * 72;
     private final Map<UUID, Celestial> members = new LinkedHashMap<>();
-    private final Map<UUID, Integration> integrated = new HashMap<>();
     private final Map<UUID, SystemSnapshot> frozenViewers = new HashMap<>();
     private final BeltData belt;
     final Satellite flight;
+    final UserSatellites users;
+    final Sight sight = new Sight();
+
+    Satellite computer(UUID id) {
+        return id.equals(flight.craft) ? flight : users.craft.get(id);
+    }
+
+    void updateFlights(ServerSubLevelContainer container) {
+        sight.sample(this, container);
+        if (flight.craft != null) flight.update(this, container);
+        for (Satellite craft : users.craft.values()) craft.update(this, container);
+    }
 
     SolarSystem(ServerSubLevelContainer container) {
         belt = BeltData.get(container.getLevel());
         flight = Satellite.get(container.getLevel());
+        users = UserSatellites.get(container.getLevel());
         container.getAllTickets().forEach((uuid, info) -> {
             for (var ticket : info.tickets()) {
                 if (!ticket.type().equals(ORBIT)) continue;
@@ -80,51 +92,37 @@ final class SolarSystem {
     }
 
     Celestial typeOf(ServerSubLevel body) {
-        return members.get(body.getUniqueId());
+        return users.craft.containsKey(body.getUniqueId()) ? SATELLITE : members.get(body.getUniqueId());
     }
 
     Collection<BeltData.Rock> dormant() {
         return belt.dormant.values();
     }
 
-    private record Integration(Vector3d position, Vector3d velocity, Vector3d remainder) {}
-
-    // In the outer system one gravity step can be smaller than a float velocity ULP.
-    // Carry the lost fraction into the next world-space impulse.
-    void carryImpulse(ServerSubLevel body, Vector3d impulse, double mass) {
-        Integration state = integrated.get(body.getUniqueId());
-        if (state == null) return;
-        impulse.fma(mass, state.remainder);
-        state.velocity.fma(1 / mass, impulse);
+    void carryImpulse(ServerSubLevel body, Vector3d impulse, double mass, PhysicsPipeline pipeline) {
+        var plot = (OrbitPrecision.Plot) body.getPlot();
+        var state = plot.sableOrbits$motion();
+        if (state == null) {
+            if (typeOf(body) == null) return;
+            state = new OrbitPrecision(body.logicalPose().position(), pipeline.getLinearVelocity(body, new Vector3d()));
+            plot.sableOrbits$motion(state);
+        }
+        state.kick(impulse, mass);
     }
 
     void correctRounding(ServerSubLevelContainer container, double dt) {
         var physics = container.physicsSystem();
         var pipeline = physics.getPipeline();
         Vector3d velocity = new Vector3d();
-        for (UUID id : members.keySet()) {
-            if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()) continue;
+        for (var body : container.getAllSubLevels()) {
+            if (body.isRemoved()) continue;
+            var state = ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion();
+            if (state == null) continue;
             Pose3d pose = body.logicalPose();
-            Vector3d position = pose.position();
             pipeline.getLinearVelocity(body, velocity);
-            Integration state = integrated.get(id);
-            if (state == null) {
-                integrated.put(id, new Integration(new Vector3d(position), new Vector3d(velocity), new Vector3d()));
-                continue;
-            }
-            state.velocity.sub(velocity, state.remainder);
-            double velocityUlp = Math.ulp((float) velocity.get(velocity.maxComponent()));
-            if (state.remainder.length() > 2 * velocityUlp) state.remainder.zero();
-            state.velocity.set(velocity);
-            Vector3d expected = state.position.fma(dt, velocity);
-            double ulp = Math.ulp((float) position.get(position.maxComponent()));
-            double error = expected.distance(position);
-            if (error > ulp * (physics.getConfig().solverIterations + 2)) {
-                // Keep contact corrections, edits and teleports from the physics engine.
-                expected.set(position);
-            } else if (error > Math.max(0.0001, ulp)) {
-                Vector3d rounded = new Vector3d((float) expected.x, (float) expected.y, (float) expected.z);
-                pipeline.teleport(body, rounded, pose.orientation());
+            if (state.finish(pose.position(), velocity, dt, physics.getConfig().solverIterations)) {
+                Vector3d p = state.position;
+                pipeline.teleport(body, new Vector3d((float) p.x, (float) p.y, (float) p.z), pose.orientation());
             }
         }
     }
@@ -252,12 +250,13 @@ final class SolarSystem {
 
     void guide(ServerSubLevel body, Vector3d center, double mass, Vector3d impulse,
                PhysicsPipeline pipeline, double dt) {
+        Satellite flight = computer(body.getUniqueId());
+        if (flight == null) return;
         UUID id = flight.target;
-        if (id == null || !body.getUniqueId().equals(flight.craft)) return;
         BeltData.Rock rock = belt.dormant.get(id);
         Celestial type = rock == null ? members.get(id) : rock.type();
         var container = SubLevelContainer.getContainer(body.getLevel());
-        ServerSubLevel host = container.getSubLevel(id) instanceof ServerSubLevel b ? b : null;
+        ServerSubLevel host = id != null && container.getSubLevel(id) instanceof ServerSubLevel b ? b : null;
         flight.correct(body, center, mass, impulse, host, type, rock, pipeline, dt);
     }
 
@@ -284,7 +283,10 @@ final class SolarSystem {
             pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
             pose.orientation().set(seed.rotation);
             pipeline.teleport(body, pose.position(), pose.orientation());
+            var motion = new OrbitPrecision(pose.position(), seed.velocity);
             pipeline.addLinearAndAngularVelocity(body, seed.velocity, seed.spin);
+            motion.finish(pose.position(), pipeline.getLinearVelocity(body, new Vector3d()), 0, 0);
+            ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion(motion);
             body.updateLastPose();
             body.updateBoundingBox();
             body.forceUpdateGlobalBounds();
@@ -406,12 +408,17 @@ final class SolarSystem {
         Vector3d anchor = new Vector3d();
         var craft = find(container, SATELLITE);
         Vector3d observer = craft == null || craft.getMassTracker().isInvalid() ? null : SableOrbits.center(craft);
+        List<Vector3d> observers = new ArrayList<>();
+        if (observer != null) observers.add(observer);
+        for (var id : users.craft.keySet()) {
+            if (container.getSubLevel(id) instanceof ServerSubLevel active && !active.isRemoved()
+                    && !active.getMassTracker().isInvalid()) observers.add(SableOrbits.center(active));
+        }
         var sleeping = belt.dormant.values().iterator();
-        while ((observer != null || !level.players().isEmpty()) && sleeping.hasNext()) {
+        while ((!observers.isEmpty() || !level.players().isEmpty()) && sleeping.hasNext()) {
             BeltData.Rock rock = sleeping.next();
             rock.anchor(anchor);
-            if ((observer == null || observer.distanceSquared(anchor) > WAKE_DISTANCE)
-                    && !playerWithin(level, anchor, WAKE_DISTANCE)) continue;
+            if (!nearby(level, observers, anchor, WAKE_DISTANCE)) continue;
             int free = container.getOccupancy().nextClearBit(0);
             int side = 1 << container.getLogSideLength();
             if (free >= side * side) break;
@@ -427,7 +434,10 @@ final class SolarSystem {
             Vector3d offset = Celestial.center(body, pose, 1).sub(pose.position());
             pose.position().set(anchor).sub(offset);
             pipeline.teleport(body, pose.position(), pose.orientation());
+            var motion = new OrbitPrecision(pose.position(), rock.velocity());
             pipeline.addLinearAndAngularVelocity(body, rock.velocity(), rock.spin());
+            motion.finish(pose.position(), pipeline.getLinearVelocity(body, new Vector3d()), 0, 0);
+            ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion(motion);
             body.updateLastPose();
             body.updateBoundingBox();
             body.forceUpdateGlobalBounds();
@@ -444,22 +454,23 @@ final class SolarSystem {
             if (!type.belt()) continue;
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()
                     || body.getMassTracker().isInvalid()) {
-                integrated.remove(id);
                 awake.remove();
                 continue;
             }
             Pose3d pose = body.logicalPose();
             Vector3d center = Celestial.center(body, pose, 1);
-            if ((observer != null && observer.distanceSquared(center) <= SLEEP_DISTANCE)
-                    || playerWithin(level, center, SLEEP_DISTANCE)) continue;
+            if (nearby(level, observers, center, SLEEP_DISTANCE)) continue;
             if (container.getAllTickets().get(id).tickets().size() > 1) continue;
             long pieces = FragmentPieces.mask(body, type);
             if (pieces == 0 || !canSleep(body, type, pieces)) continue;
             Vector3d position = SableOrbits.center(body);
             Vector3d offset = pose.orientation().transformInverse(center.sub(position));
             Vector3d velocity = pipeline.getLinearVelocity(body, new Vector3d());
-            Integration state = integrated.remove(id);
-            if (state != null) velocity.add(state.remainder);
+            var motion = ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion();
+            if (motion != null) {
+                velocity.add(motion.remainder);
+                position.add(new Vector3d(motion.position).sub(pose.position()));
+            }
             Vector3d spin = pipeline.getAngularVelocity(body, new Vector3d());
             belt.dormant.put(id, new BeltData.Rock(id, type, position, velocity, new Quaterniond(pose.orientation()),
                     spin, offset, pieces));
@@ -470,7 +481,9 @@ final class SolarSystem {
         }
     }
 
-    private static boolean playerWithin(ServerLevel level, Vector3d position, double distanceSquared) {
+    private static boolean nearby(ServerLevel level, List<Vector3d> observers, Vector3d position, double distanceSquared) {
+        for (int i = 0; i < observers.size(); i++)
+            if (observers.get(i).distanceSquared(position) <= distanceSquared) return true;
         for (var player : level.players()) {
             if (position.distanceSquared(player.getX(), player.getY(), player.getZ()) <= distanceSquared) return true;
         }
@@ -539,6 +552,13 @@ final class SolarSystem {
             long pieces = side == 0 ? FragmentPieces.mask(body, type) : 0;
             entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, side)),
                     new Quaternionf(pose.orientation()), pieces, side, type == SATELLITE ? flight.jets() : 0));
+        });
+        users.craft.forEach((id, user) -> {
+            if (container.getSubLevel(id) instanceof ServerSubLevel body && !body.isRemoved()) {
+                var pose = body.logicalPose();
+                entries.add(new SystemSnapshot.Entry(id, SATELLITE, Celestial.center(body, pose, 1),
+                        new Quaternionf(pose.orientation()), 7, 0, user.jets()));
+            }
         });
         return new SystemSnapshot(entries);
     }

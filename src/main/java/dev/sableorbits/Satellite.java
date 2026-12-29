@@ -16,7 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** One guidance computer per generated system. The Sable plot stores the actual build. */
+/** One guidance computer per spacecraft. The Sable plot stores the actual build. */
 final class Satellite extends SavedData {
     private static final Direction[] NOZZLES = Direction.values();
     UUID craft;
@@ -35,7 +35,7 @@ final class Satellite extends SavedData {
                 "sable_orbits_satellite");
     }
 
-    private static Satellite load(CompoundTag tag, HolderLookup.Provider registries) {
+    static Satellite load(CompoundTag tag, HolderLookup.Provider registries) {
         Satellite flight = new Satellite();
         if (tag.hasUUID("craft")) flight.craft = tag.getUUID("craft");
         if (tag.hasUUID("target")) flight.target = tag.getUUID("target");
@@ -46,6 +46,7 @@ final class Satellite extends SavedData {
         flight.node = angle(tag, "node");
         double e = tag.getDouble("eccentricity");
         if (Double.isFinite(e)) flight.eccentricity = Math.clamp(e, 0, 0.85);
+        if (tag.contains("charge")) flight.power.restore(tag.getDouble("charge"));
         return flight;
     }
 
@@ -63,31 +64,63 @@ final class Satellite extends SavedData {
         tag.putDouble("inclination", inclination);
         tag.putDouble("node", node);
         tag.putDouble("eccentricity", eccentricity);
+        tag.putDouble("charge", power.charge);
         return tag;
     }
 
     void configure(UUID target, int radius, double phase) {
+        this.target = target;
         resume();
         attitude = "level";
         tracking = null;
         avoid = true;
         inclination = node = eccentricity = 0;
-        this.target = target;
         this.radius = radius;
         this.phase = phase;
-        setDirty();
+        dirty();
     }
 
     // Temporary overrides never survive a server restart. Keep the saved orbit as a safe return mode.
     record Sample(long tick, Vector3d position, Vector3d velocity, double mass, double flux,
                   String mission, int jets, boolean hazard) {}
     final ArrayDeque<Sample> recorder = new ArrayDeque<>(120);
+    UserSatellites owner;
+    final PowerBus power = new PowerBus();
+    private long heartbeat = Long.MIN_VALUE;
+    private boolean online;
+    private int hardware;
+
+    void connected(long now) {
+        heartbeat = now;
+        online = true;
+    }
+
+    void disarm() {
+        mission = "coast";
+        attitude = "free";
+        tracking = destination = null;
+        avoid = online = false;
+        burnSeconds = 0;
+        order = new Guidance.Order("coast", 0, 0, 0, false);
+    }
+
+    boolean spend(double joules) {
+        if (!power.spend(joules)) return false;
+        dirty();
+        return true;
+    }
+
+    void dirty() {
+        if (owner == null) setDirty();
+        else owner.setDirty();
+    }
+
     final SatelliteCamera camera = new SatelliteCamera();
     final Proximity proximity = new Proximity();
     final Vector3d command = new Vector3d(), pointing = new Vector3d(), lastForce = new Vector3d();
     final Vector3d acceleration = new Vector3d();
     final Map<UUID, SolarSystem.Contact> contacts = new LinkedHashMap<>();
-    private final Guidance program = new Guidance();
+    private Guidance program;
     private final Vector3d rotation = new Vector3d(), desired = new Vector3d(), up = new Vector3d();
     private final Quaterniond error = new Quaterniond(), scratchRotation = new Quaterniond();
     private static final Vector3d ZERO = new Vector3d();
@@ -100,43 +133,63 @@ final class Satellite extends SavedData {
     long sampleTick;
 
     void resume() {
-        mission = "orbit";
+        mission = target == null && owner != null ? "coast" : "orbit";
         destination = null;
         burnSeconds = 0;
-        order = new Guidance.Order("orbit", 0, 0, 5, true);
+        order = new Guidance.Order(mission, 0, 0, 5, true);
     }
 
     void update(SolarSystem system, ServerSubLevelContainer container) {
         var self = system.contact(container, craft);
         if (self == null) return;
         sampleTick = container.getLevel().getGameTime();
+        if (!(container.getSubLevel(craft) instanceof ServerSubLevel body)) return;
+        if (owner != null && online && sampleTick - heartbeat > 5) disarm();
+        hardware = owner == null ? (int) FragmentPieces.mask(body, Celestial.SATELLITE) : 7;
+        var sun = system.sun(container);
+        double flux = 0;
+        int panels = 0, lit = 0;
+        system.sight.sample(system, container);
+        if (sun != null) {
+            var star = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side);
+            var core = Celestial.center(body, body.logicalPose(), 1);
+            flux = Celestial.AU * Celestial.AU / Math.max(1, star.distanceSquared(core));
+            for (int i = 1; i <= 2; i++) {
+                if ((hardware & 1 << i) == 0) continue;
+                panels++;
+                var wing = body.logicalPose().orientation().transform(scratch.set(i == 1 ? -1 : 1, SolarTracking.OFFSET, 0)).add(core);
+                if (system.sight.clear(wing, star, sun.getUniqueId())) lit++;
+            }
+        }
+        solarFlux = panels == 0 ? 0 : flux * lit / panels;
+        power.sample(sampleTick, panels, solarFlux, lit == 0, owner == null || online);
+        dirty();
+        if (owner != null && !online) return;
         contacts.clear();
         proximity.reset(self.center(), self.velocity(), Math.max(1.5, self.radius()));
-        var sun = system.sun(container);
-        var light = sun == null ? new Vector3d() : SableOrbits.center(sun).sub(self.center());
-        double distance = light.length();
-        boolean eclipse = distance < 1;
-        if (!eclipse) light.div(distance);
         UUID ignored = mission.equals("impact") ? destination : null;
-        for (var body : container.getAllSubLevels()) {
-            UUID id = body.getUniqueId();
+        for (var candidate : container.getAllSubLevels()) {
+            UUID id = candidate.getUniqueId();
             if (id.equals(craft)) continue;
             var other = system.contact(container, id);
             if (other == null) continue;
             contacts.put(id, other);
             if (!id.equals(ignored)) proximity.check(id, other.center(), other.velocity(), other.radius());
-            if (!eclipse && body != sun) {
-                var offset = scratch.set(other.center()).sub(self.center());
-                double along = offset.dot(light);
-                double size = other.radius() / Math.sqrt(3);
-                if (along > 0 && along < distance && offset.fma(-along, light).lengthSquared() < size * size)
-                    eclipse = true;
-            }
         }
-        solarFlux = eclipse ? 0 : Celestial.AU * Celestial.AU / (distance * distance);
         for (var rock : system.dormant()) {
             if (!rock.id().equals(ignored)) proximity.check(rock.id(), rock.position(), rock.velocity(), 2.5);
         }
+        decide(system, container, self);
+        if (recorder.isEmpty() || sampleTick - recorder.getLast().tick() >= 20) {
+            if (recorder.size() == 120) recorder.removeFirst();
+            recorder.addLast(new Sample(sampleTick, self.center(), self.velocity(), self.mass(), solarFlux,
+                    mission, jets, proximity.threat != null));
+        }
+    }
+
+    // Player commands use the last sensor sweep. A fast Lua loop cannot
+    // rescan all the belts or increment the charge timer on each call.
+    void decide(SolarSystem system, ServerSubLevelContainer container, SolarSystem.Contact self) {
         if (destination != null && !contacts.containsKey(destination)) {
             var other = system.contact(container, destination);
             if (other != null) contacts.put(destination, other);
@@ -152,15 +205,12 @@ final class Satellite extends SavedData {
         }
         double range = other != null ? other.center().distance(self.center()) : command.distance(self.center());
         if (mission.equals("rendezvous") && other != null) range = Math.max(0, range - other.radius() - self.radius() - 2);
-        order = program.update(mission, avoid, attitude, proximity.clearance, proximity.eta,
+        if (program == null) program = new Guidance();
+        boolean evade = avoid && !(mission.equals("impact") && destination != null && destination.equals(proximity.threat));
+        order = program.update(mission, evade, attitude, proximity.clearance, proximity.eta,
                 destination == null || other != null, range, speed, Math.min(16, StationKeeping.MAX_FORCE / self.mass()));
         mission = order.mode();
         if (other == null) destination = null;
-        if (recorder.isEmpty() || sampleTick - recorder.getLast().tick() >= 20) {
-            if (recorder.size() == 120) recorder.removeFirst();
-            recorder.addLast(new Sample(sampleTick, self.center(), self.velocity(), self.mass(), solarFlux,
-                    mission, jets, proximity.threat != null));
-        }
     }
 
     private void stabilize(ServerSubLevel body, PhysicsPipeline pipeline, double dt) {
@@ -183,15 +233,17 @@ final class Satellite extends SavedData {
         }
         desired.sub(pipeline.getAngularVelocity(body, rotation)).mul(Math.min(1, order.damping() * dt));
         if (desired.lengthSquared() > 4 * dt * dt) desired.normalize(2 * dt);
-        if (desired.isFinite() && desired.lengthSquared() > 1e-16)
+        if (desired.isFinite() && desired.lengthSquared() > 1e-16) {
+            desired.mul(power.supply(4 * desired.length()));
             pipeline.addLinearAndAngularVelocity(body, ZERO, desired);
+        }
     }
 
     void correct(ServerSubLevel body, Vector3d center, double mass, Vector3d impulse,
                  ServerSubLevel host, Celestial type, BeltData.Rock sleeping, PhysicsPipeline pipeline, double dt) {
         jets = 0;
         lastForce.zero();
-        if (dt <= 0 || (FragmentPieces.mask(body, Celestial.SATELLITE) & 1) == 0) return;
+        if (dt <= 0 || (hardware & 1) == 0 || owner != null && !online) return;
         stabilize(body, pipeline, dt);
         position.set(center);
         pipeline.getLinearVelocity(body, velocity);
@@ -225,6 +277,7 @@ final class Satellite extends SavedData {
         }
         if (!force.isFinite()) return;
         StationKeeping.limit(force, mass);
+        force.mul(power.supply(PowerBus.JOULES_PER_IMPULSE * force.length() * dt));
         lastForce.set(force);
         impulse.fma(dt, force);
         body.logicalPose().transformNormalInverse(force);
@@ -260,7 +313,7 @@ final class Satellite extends SavedData {
         StationKeeping.thrust(position, velocity, gravity, mass, r, phase, rate, radial, force);
         force.rotateX(-inclination).rotateY(-node);
         phase = (phase + rate * dt) % Math.TAU;
-        setDirty();
+        dirty();
     }
 
     int jets() {

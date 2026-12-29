@@ -46,7 +46,7 @@ public final class OrbitComputers implements ILuaAPI {
         if (!SableOrbits.isSpace(level) || !(Sable.HELPER.getContaining(level, computer.getPosition())
                 instanceof ServerSubLevel body) || body.isRemoved() || body.getMassTracker().isInvalid()) return null;
         var solar = SableOrbits.system(level, SubLevelContainer.getContainer(level));
-        return body.getUniqueId().equals(solar.flight.craft) && solar.typeOf(body) == Celestial.SATELLITE ? body : null;
+        return solar.computer(body.getUniqueId()) != null ? body : null;
     }
 
     private record Access(ServerSubLevel body, ServerSubLevelContainer container, SolarSystem solar, Satellite flight) {
@@ -71,17 +71,80 @@ public final class OrbitComputers implements ILuaAPI {
         }
     }
 
+    @Override public void update() {
+        var body = onboard(computer);
+        if (body != null) {
+            var level = computer.getLevel();
+            SableOrbits.system(level, SubLevelContainer.getContainer(level)).computer(body.getUniqueId())
+                    .connected(level.getGameTime());
+        }
+    }
+
     private Access access() throws LuaException {
         var body = onboard(computer);
-        if (body == null) throw new LuaException("Install this computer on the generated satellite");
+        if (body == null) throw new LuaException("Install this computer on a satellite");
         var container = SubLevelContainer.getContainer(computer.getLevel());
         var solar = SableOrbits.system(computer.getLevel(), container);
-        return new Access(body, container, solar, solar.flight);
+        var flight = solar.computer(body.getUniqueId());
+        flight.connected(computer.getLevel().getGameTime());
+        return new Access(body, container, solar, flight);
     }
 
     @LuaFunction(mainThread = true)
     public final boolean isOnboard() {
         return onboard(computer) != null;
+    }
+
+    private static void charge(Satellite flight, double joules) throws LuaException {
+        if (!flight.spend(joules)) throw new LuaException("Battery low. Wait for sunlight");
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> power() throws LuaException {
+        var f = access().flight;
+        var power = f.power;
+        return Map.of("charge", power.charge, "capacity", PowerBus.CAPACITY,
+                "percent", 100 * power.charge / PowerBus.CAPACITY, "generated", power.generated,
+                "draw", power.draw, "panels", power.panels, "eclipse", power.eclipse, "flux", f.solarFlux,
+                "manufactured", f.owner != null, "consumed", power.consumed);
+    }
+
+    // Report commanded geometry separately from measured motion, especially during transfer.
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> plan() throws LuaException {
+        var a = access();
+        var flight = a.flight;
+        double mass = a.body.getMassTracker().getMass();
+        var plan = new java.util.LinkedHashMap<String, Object>();
+        plan.put("maxAcceleration", Math.min(16, StationKeeping.MAX_FORCE / mass));
+        plan.put("deltaV", flight.power.charge / (PowerBus.JOULES_PER_IMPULSE * mass));
+        var host = a.solar.contact(a.container, flight.target);
+        if (host == null || host.type().equals("ship") || host.type().equals("satellite")) return plan;
+        double rate = StationKeeping.rate(Celestial.byId(host.type()), host.mass(), mass, flight.radius);
+        double radius = StationKeeping.orbitRadius(flight.radius, flight.eccentricity, flight.phase);
+        plan.put("target", host.id().toString());
+        plan.put("periapsis", flight.radius * (1 - flight.eccentricity));
+        plan.put("apoapsis", flight.radius * (1 + flight.eccentricity));
+        plan.put("referenceRadius", radius);
+        plan.put("radialError", SableOrbits.center(a.body).distance(host.center()) - radius);
+        if (rate > 0) plan.put("period", Math.TAU / rate);
+        return plan;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> relative(String name) throws LuaException {
+        var a = access();
+        var contact = a.solar.contact(a.container, a.other(name));
+        var delta = contact.center().sub(SableOrbits.center(a.body), new Vector3d());
+        var velocity = contact.velocity().sub(a.container.physicsSystem().getPipeline()
+                .getLinearVelocity(a.body, new Vector3d()), new Vector3d());
+        double approach = -delta.dot(velocity) / Math.max(1e-9, delta.length());
+        double closest = Math.clamp(-delta.dot(velocity) / Math.max(1e-9, velocity.lengthSquared()), 0, 120);
+        a.solar.sight.sample(a.solar, a.container);
+        return Map.of("delta", vector(delta), "velocity", vector(velocity), "distance", delta.length(),
+                "closingSpeed", approach, "closestTime", closest,
+                "closestDistance", delta.fma(closest, velocity, new Vector3d()).length(),
+                "visible", a.solar.sight.clear(SableOrbits.center(a.body), contact.center(), contact.id()));
     }
 
     private static Map<String, Double> vector(Vector3d v) {
@@ -174,10 +237,11 @@ public final class OrbitComputers implements ILuaAPI {
         if (axis != requested) throw new LuaException("Expected integer axis");
         double phase = angle(args, 2), inclination = angle(args, 3), node = angle(args, 4);
         double e = args.optFiniteDouble(5, 0);
-        if (target.type().equals("ship")) throw new LuaException("Expected a natural orbit target");
+        if (target.type().equals("ship") || target.type().equals("satellite")) throw new LuaException("Expected a natural orbit target");
         int minimum = Math.max(6, (int) Math.ceil(target.radius()) + 3);
         if (axis > StationKeeping.MAX_RADIUS || e < 0 || e > 0.85 || axis * (1 - e) < minimum)
             throw new LuaException("Expected periapsis >= " + minimum + ", axis <= 512 and 0 <= e <= 0.85");
+        charge(a.flight, 12);
         a.flight.configure(id, axis, phase);
         a.flight.inclination = inclination;
         a.flight.node = node;
@@ -199,6 +263,9 @@ public final class OrbitComputers implements ILuaAPI {
         var a = access();
         var f = a.flight;
         String mode = args.getString(0);
+        if (mode.equals("orbit") && f.target == null) throw new LuaException("Call setOrbit first");
+        Vector3d command = null;
+        double duration = 0;
         UUID destination = null;
         double speed = 0;
         switch (mode) {
@@ -210,52 +277,60 @@ public final class OrbitComputers implements ILuaAPI {
             case "waypoint" -> {
                 speed = args.optFiniteDouble(4, 12);
                 if (speed <= 0 || speed > 48) throw new LuaException("Expected speed in (0,48]");
-                f.command.set(vector(args, 1, 30000000));
+                command = vector(args, 1, 30000000);
             }
-            case "velocity" -> f.command.set(vector(args, 1, 48));
+            case "velocity" -> command = vector(args, 1, 48);
             case "hold" -> {
-                f.command.set(SableOrbits.center(a.body));
+                command = SableOrbits.center(a.body);
                 mode = "waypoint";
                 speed = 12;
             }
             case "burn", "localBurn" -> {
                 double seconds = args.getFiniteDouble(4);
                 if (seconds < 0.05 || seconds > 60) throw new LuaException("Expected 0.05..60 seconds");
-                f.command.set(vector(args, 1, StationKeeping.MAX_FORCE));
-                f.burnSeconds = seconds;
+                command = vector(args, 1, StationKeeping.MAX_FORCE);
+                duration = seconds;
             }
             default -> throw new LuaException("Unknown flight mode");
         }
         if (destination != null && (speed <= 0 || speed > 48)) throw new LuaException("Expected speed in (0,48]");
+        charge(f, 3);
+        if (command != null) f.command.set(command);
+        f.burnSeconds = duration;
         f.speed = speed;
         f.destination = destination;
         f.mission = mode;
-        f.update(a.solar, a.container);
+        f.decide(a.solar, a.container, a.solar.contact(a.container, f.craft));
     }
 
     @LuaFunction(mainThread = true)
     public final void attitude(IArguments args) throws LuaException {
         var a = access();
         String mode = args.getString(0);
+        Vector3d pointing = null;
         UUID tracking = null;
         switch (mode) {
             case "free", "damp", "level" -> { }
-            case "rate" -> a.flight.pointing.set(vector(args, 1, 1));
+            case "rate" -> pointing = vector(args, 1, 1);
             case "track" -> tracking = a.other(args.getString(1));
             case "point" -> {
                 var direction = vector(args, 1, 30000000);
                 if (direction.lengthSquared() < 1e-9) throw new LuaException("Expected nonzero direction");
-                a.flight.pointing.set(direction);
+                pointing = direction;
             }
             default -> throw new LuaException("Unknown attitude mode");
         }
+        charge(a.flight, 2);
+        if (pointing != null) a.flight.pointing.set(pointing);
         a.flight.attitude = mode;
         a.flight.tracking = tracking;
     }
 
     @LuaFunction(mainThread = true)
     public final void setAvoidance(boolean enabled) throws LuaException {
-        access().flight.avoid = enabled;
+        var f = access().flight;
+        charge(f, 1);
+        f.avoid = enabled;
     }
 
     @LuaFunction(mainThread = true)
@@ -268,8 +343,12 @@ public final class OrbitComputers implements ILuaAPI {
             throw new LuaException("Choose optical, infrared, ultraviolet or depth");
         }
         try {
-            return a.flight.camera.capture(a.solar, a.container, a.body, band,
-                    args.optInt(1, 640), args.optInt(2, 360), args.optFiniteDouble(3, 60));
+            int w = args.optInt(1, 640), h = args.optInt(2, 360);
+            double cost = 15 + w * (double) h / 10000;
+            if (cost > a.flight.power.charge) throw new LuaException("Not enough charge for this exposure");
+            int id = a.flight.camera.capture(a.solar, a.container, a.body, band, w, h, args.optFiniteDouble(3, 60));
+            charge(a.flight, cost);
+            return id;
         } catch (IllegalArgumentException e) {
             throw new LuaException(e.getMessage());
         }

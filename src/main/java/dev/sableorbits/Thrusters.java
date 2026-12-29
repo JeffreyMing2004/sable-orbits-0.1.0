@@ -4,13 +4,16 @@ import com.simibubi.create.api.stress.BlockStressValues;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.inventory.MenuType;
-import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -23,6 +26,16 @@ final class Thrusters {
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, SableOrbits.ID);
     private static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, SableOrbits.ID);
 
+    private static final DeferredRegister<CreativeModeTab> TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, SableOrbits.ID);
+
+    static final DeferredBlock<GravityBlock> GENERATOR = BLOCKS.register("gravity_generator",
+            () -> new GravityBlock(BlockBehaviour.Properties.of().strength(4, 8).sound(SoundType.METAL)
+                    .requiresCorrectToolForDrops().lightLevel(state -> 6)));
+    static final Supplier<BlockEntityType<GravityGenerator>> GENERATOR_ENTITY = ENTITIES.register("gravity_generator",
+            () -> BlockEntityType.Builder.of(GravityGenerator::new, GENERATOR.get()).build(null));
+    static final Supplier<MenuType<GravityMenu>> GENERATOR_MENU = MENUS.register("gravity_generator",
+            () -> new MenuType<>(GravityMenu::new, FeatureFlags.DEFAULT_FLAGS));
     static final DeferredBlock<ThrusterBlock> LAVA = BLOCKS.register("thruster", ThrusterBlock::new);
     static final DeferredBlock<ThrusterBlock> CREATIVE = BLOCKS.register("creative_thruster", ThrusterBlock::new);
     static final Supplier<BlockEntityType<ThrusterEntity>> ENTITY = ENTITIES.register("thruster",
@@ -33,6 +46,7 @@ final class Thrusters {
             () -> new MenuType<>(ThrusterMenu::new, FeatureFlags.DEFAULT_FLAGS));
 
     static void register(IEventBus bus) {
+        ITEMS.registerSimpleBlockItem(GENERATOR);
         ITEMS.registerSimpleBlockItem(LAVA);
         ITEMS.registerSimpleBlockItem(CREATIVE);
         BLOCKS.register(bus);
@@ -41,7 +55,19 @@ final class Thrusters {
         MENUS.register(bus);
         bus.addListener(Thrusters::capabilities);
         bus.addListener(Thrusters::stress);
-        bus.addListener(Thrusters::creativeTab);
+        GravityFields.TYPES.register(bus);
+        if (ModList.get().isLoaded("computercraft")) bus.addListener(GravityPeripheral::register);
+        TABS.register("equipment", () -> CreativeModeTab.builder()
+                .title(Component.translatable("itemGroup.sable_orbits.equipment"))
+                .icon(() -> LAVA.get().asItem().getDefaultInstance())
+                .displayItems((params, output) -> {
+                    output.accept(LAVA.get());
+                    output.accept(CREATIVE.get());
+                    output.accept(GENERATOR.get());
+                    output.accept(Workshop.FABRICATOR.get());
+                    output.accept(Workshop.KIT.get());
+                }).build());
+        TABS.register(bus);
     }
 
     private static void capabilities(RegisterCapabilitiesEvent event) {
@@ -54,13 +80,6 @@ final class Thrusters {
             BlockStressValues.IMPACTS.register(LAVA.get(), () -> 8);
             BlockStressValues.IMPACTS.register(CREATIVE.get(), () -> 1);
         });
-    }
-
-    private static void creativeTab(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey() == CreativeModeTabs.REDSTONE_BLOCKS) {
-            event.accept(LAVA.get());
-            event.accept(CREATIVE.get());
-        }
     }
 
     private Thrusters() {}
