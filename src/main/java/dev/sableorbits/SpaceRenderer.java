@@ -14,19 +14,27 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.material.FogType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterDimensionSpecialEffectsEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.FrustumIntersection;
@@ -51,6 +59,8 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final ResourceLocation SKY = texture("milky_way");
     private static final ResourceLocation BODIES = texture("surfaces");
     private static final ResourceLocation WATER_TEXTURE = ResourceLocation.withDefaultNamespace("block/water_still");
+    private static final ModelResourceLocation PANEL = ModelResourceLocation.standalone(
+            ResourceLocation.fromNamespaceAndPath(SableOrbits.ID, "block/solar_panel"));
     private static final int ROWS = Celestial.ATLAS_ROWS;
     private static final double FRAGMENT_DETAIL_RANGE_SQUARED = 96 * 96;
     // Front, right, back, left, north pole, south pole. Each row matches the cube-map generator.
@@ -64,6 +74,8 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static WeakReference<ClientLevel> world = new WeakReference<>(null);
     private static final Map<UUID, Entry> previous = new HashMap<>();
     private static List<Entry> current = List.of();
+    private static Entry sunTarget;
+    private static Entry satelliteTarget;
     private static long received;
     private static long nextJetSound;
     private static long nextRequest;
@@ -82,6 +94,11 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         event.register(SableOrbits.SPACE, new SpaceRenderer());
     }
 
+    @SubscribeEvent
+    public static void registerModels(ModelEvent.RegisterAdditional event) {
+        event.register(PANEL);
+    }
+
     static void receive(SystemSnapshot packet) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(SableOrbits.SPACE)) return;
@@ -96,9 +113,12 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         world = new WeakReference<>(level);
         current = packet.entries();
         received = level.getGameTime();
-        if (!level.tickRateManager().isFrozen()) {
-            for (Entry entry : current) {
-                if (entry.type() == SATELLITE) exhaust(level, entry);
+        sunTarget = satelliteTarget = null;
+        for (Entry entry : current) {
+            if (entry.type() == SUN) sunTarget = entry;
+            if (entry.type() == SATELLITE) {
+                satelliteTarget = entry;
+                if (!level.tickRateManager().isFrozen()) exhaust(level, entry);
             }
         }
     }
@@ -132,6 +152,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     public static void unload(LevelEvent.Unload event) {
         if (event.getLevel() != world.get()) return;
         world.clear();
+        sunTarget = satelliteTarget = null;
         current = List.of();
         previous.clear();
         clearPredictions();
@@ -225,6 +246,49 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                 from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.side());
     }
 
+    // Sable draws the fixed mounts and any player construction. Only the two cell
+    // arrays move, using the same interpolated plot pose as the rest of the build.
+    @SubscribeEvent
+    public static void drawPanels(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
+        Minecraft client = Minecraft.getInstance();
+        ClientLevel level = client.level;
+        if (level == null || level != world.get() || satelliteTarget == null || sunTarget == null) return;
+        var container = SubLevelContainer.getContainer(level);
+        if (container == null || !(container.getSubLevel(satelliteTarget.id()) instanceof ClientSubLevel craft)) return;
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        var pose = craft.renderPose(partial);
+        Vector3d core = Celestial.center(craft, pose, 1);
+        if (!event.getFrustum().isVisible(new AABB(core.x - 2, core.y - 2, core.z - 2,
+                core.x + 2, core.y + 2, core.z + 2))) return;
+        float alpha = Math.clamp((level.getGameTime() - received + partial) / 4, 0, 1);
+        Vector3d sun = interpolate(level, sunTarget, partial, alpha).center();
+        Quaternionf rotation = new Quaternionf(pose.orientation());
+        Vec3 eye = event.getCamera().getPosition();
+        var stack = event.getPoseStack();
+        var buffers = client.renderBuffers().bufferSource();
+        var layer = RenderType.entitySolid(TextureAtlas.LOCATION_BLOCKS);
+        var model = client.getModelManager().getModel(PANEL);
+        var renderer = client.getBlockRenderer().getModelRenderer();
+        var parts = Fragments.shape(SATELLITE, satelliteTarget.id());
+        stack.pushPose();
+        stack.translate(core.x - eye.x, core.y - eye.y, core.z - eye.z);
+        stack.mulPose(rotation);
+        for (int i = 1; i < parts.size(); i++) {
+            if ((satelliteTarget.pieces() & 1L << i) == 0) continue;
+            int wing = parts.get(i).offset().getX();
+            stack.pushPose();
+            stack.translate(wing, SolarTracking.OFFSET, 0);
+            stack.mulPose(SolarTracking.orientation(sun, core, rotation, wing));
+            stack.translate(-0.5f, -SolarTracking.HEIGHT, -0.5f);
+            renderer.renderModel(stack.last(), buffers.getBuffer(layer), SableOrbits.PANEL.get().defaultBlockState(),
+                    model, 1, 1, 1, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+            stack.popPose();
+        }
+        stack.popPose();
+        buffers.endBatch(layer);
+    }
+
     private static void drawSystem(ClientLevel level, float partial, Matrix4f view, Camera camera, Matrix4f projection) {
         Vec3 eye = camera.getPosition();
         float alpha = Math.clamp((level.getGameTime() - received + partial) / 4, 0, 1);
@@ -253,7 +317,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         }
         var surfaces = mesh.build();
         if (surfaces != null) BufferUploader.drawWithShader(surfaces);
-        drawFragments(view, eye, projection, bodies);
+        drawFragments(view, eye, projection, bodies, sun);
 
         RenderSystem.depthMask(false);
         RenderSystem.enableBlend();
@@ -341,7 +405,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     }
 
     // Beyond Sable's tracking distance use vanilla atlas sprites and the surviving pieces.
-    private static void drawFragments(Matrix4f view, Vec3 eye, Matrix4f projection, List<Entry> bodies) {
+    private static void drawFragments(Matrix4f view, Vec3 eye, Matrix4f projection, List<Entry> bodies, Vector3d sun) {
         RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
         BufferBuilder mesh = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
         var renderer = Minecraft.getInstance().getBlockRenderer();
@@ -377,8 +441,13 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                 int i = Long.numberOfTrailingZeros(pieces);
                 var piece = shape.get(i);
                 var offset = piece.offset();
-                transform.set(origin).translate(offset.getX(), offset.getY(), offset.getZ()).scale(0.5f);
-                if (piece.block() == SableOrbits.PANEL.get()) transform.translate(0, -0.16f, 0).scale(1, 0.15f, 0.875f);
+                transform.set(origin).translate(offset.getX(), offset.getY(), offset.getZ());
+                if (piece.block() == SableOrbits.PANEL.get()) {
+                    transform.translate(0, SolarTracking.OFFSET, 0)
+                            .rotate(SolarTracking.orientation(sun, entry.center(), entry.rotation(), offset.getX()))
+                            .scale(1, 0.12f, 0.875f);
+                }
+                transform.scale(0.5f);
                 var sprite = renderer.getBlockModel(piece.block().defaultBlockState()).getParticleIcon();
                 cube(mesh, transform, 0, 1, null, sprite);
             }
