@@ -9,6 +9,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.function.IntSupplier;
 
 final class ThrusterMenu extends AbstractContainerMenu {
+    static final int ADVANCED = 103;
+    final DataSlot advanced, low, high;
     static final int CENTER = 101;
     static final int LOCAL = 102;
     private final ThrusterEntity engine;
@@ -26,6 +28,10 @@ final class ThrusterMenu extends AbstractContainerMenu {
     ThrusterMenu(int id, ThrusterEntity engine) {
         super(Thrusters.MENU.get(), id);
         this.engine = engine;
+        if (engine != null) engine.identify();
+        advanced = field(() -> engine.advanced ? 1 : 0);
+        low = field(() -> engine.serial & 65535);
+        high = field(() -> engine.serial >>> 16);
         throttle = field(() -> engine.throttle());
         local = field(() -> engine.local() ? 1 : 0);
         creative = field(() -> engine.creative() ? 1 : 0);
@@ -45,7 +51,10 @@ final class ThrusterMenu extends AbstractContainerMenu {
     @Override
     public boolean clickMenuButton(Player player, int button) {
         if (engine == null || !stillValid(player) || !player.mayBuild()) return false;
-        if (button >= 0 && button <= 100) {
+        if (button == ADVANCED) {
+            engine.advanced = !engine.advanced;
+            engine.configure(0, engine.local());
+        } else if (button >= 0 && button <= 100) {
             engine.configure(button, engine.local());
         } else if (button == CENTER || button == LOCAL) {
             engine.configure(engine.throttle(), button == LOCAL);

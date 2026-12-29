@@ -23,6 +23,11 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
     static final int MAX_RPM = 128;
     static final int MAX_FORCE = 128;
     static final int CREATIVE_FORCE = 512;
+    int serial;
+    String alias = "";
+    boolean advanced;
+    private boolean registered;
+    private int pulse;
     private int throttle = 25;
     private boolean local;
     private int output;
@@ -69,10 +74,24 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
     boolean local() { return local; }
 
     void configure(int percent, boolean atNozzle) {
+        pulse = 0;
         throttle = Math.clamp(percent, 0, 100);
         local = atNozzle;
         setChanged();
         sendData();
+    }
+
+    void pulse(int power, int ticks) {
+        configure(power, local);
+        pulse = ticks;
+        setChanged();
+    }
+
+    void identify() {
+        if (!registered && level instanceof net.minecraft.server.level.ServerLevel server) {
+            EngineNames.get(server).claim(this);
+            registered = true;
+        }
     }
 
     @Override
@@ -82,6 +101,7 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
             if (output > 0 && !level.tickRateManager().isFrozen()) exhaust();
             return;
         }
+        identify();
         float rpm = Math.abs(getSpeed());
         int next = 0;
         if (creative()) {
@@ -99,6 +119,7 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
                 }
             }
         }
+        if (pulse > 0 && --pulse == 0) configure(0, local);
         if (next != output) {
             output = next;
             sendData();
@@ -137,7 +158,10 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
     @Override
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
-        tag.putInt("Throttle", throttle);
+        tag.putInt("Serial", serial);
+        tag.putString("Alias", alias);
+        tag.putBoolean("Advanced", advanced);
+        tag.putInt("Throttle", pulse > 0 && !clientPacket ? 0 : throttle);
         tag.putBoolean("LocalThrust", local);
         if (!creative()) {
             tag.putInt("Lava", tank.getFluidAmount());
@@ -149,6 +173,11 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
     @Override
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
+        serial = tag.getInt("Serial");
+        alias = tag.getString("Alias");
+        advanced = tag.getBoolean("Advanced");
+        registered = false;
+        pulse = 0;
         throttle = Math.clamp(tag.getInt("Throttle"), 0, 100);
         local = tag.getBoolean("LocalThrust");
         if (!creative()) {

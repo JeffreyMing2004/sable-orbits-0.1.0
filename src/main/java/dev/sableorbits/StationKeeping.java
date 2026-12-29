@@ -22,6 +22,11 @@ final class StationKeeping {
     // A straight chord to the new position could take the craft through the planet.
     static Vector3d thrust(Vector3d position, Vector3d velocity, Vector3d gravity, double mass,
                            double radius, double phase, double rate, Vector3d result) {
+        return thrust(position, velocity, gravity, mass, radius, phase, rate, 0, result);
+    }
+
+    static Vector3d thrust(Vector3d position, Vector3d velocity, Vector3d gravity, double mass,
+                           double radius, double phase, double rate, double radialSpeed, Vector3d result) {
         double r = Math.hypot(position.x, position.z);
         double angle = r > 1e-6 ? Math.atan2(position.z, position.x) : phase;
         double cos = Math.cos(angle), sin = Math.sin(angle);
@@ -29,7 +34,7 @@ final class StationKeeping {
         double tangent = velocity.z * cos - velocity.x * sin;
         double error = Math.IEEEremainder(phase - angle, Math.TAU);
         double limit = Math.min(16, MAX_FORCE / mass);
-        double approach = speed(radius - r, limit, 48);
+        double approach = radialSpeed + speed(radius - r, limit, 48);
         double orbit = radius * rate + speed(error * radius, limit, Math.min(6, Math.sqrt(radius * limit * 0.2)));
         double up = speed(-position.y, limit, 12);
 
@@ -39,9 +44,21 @@ final class StationKeeping {
         double b = 2 * (orbit - tangent) + radial * tangent / Math.max(1, r);
         result.set(a * cos - b * sin, 2 * (up - velocity.y), a * sin + b * cos);
         result.sub(gravity).mul(mass);
-        double cap = limit * mass;
-        if (result.lengthSquared() > cap * cap) result.normalize(cap);
-        return result;
+        return limit(result, mass);
+    }
+
+    static double orbitRadius(double axis, double e, double phase) {
+        return axis * (1 - e * e) / (1 + e * Math.cos(phase));
+    }
+
+    static double angularRate(double meanRate, double axis, double e, double radius) {
+        return meanRate * Math.sqrt(1 - e * e) * axis * axis / (radius * radius);
+    }
+
+    static Vector3d limit(Vector3d force, double mass) {
+        double cap = Math.min(MAX_FORCE, 16 * mass);
+        if (force.lengthSquared() > cap * cap) force.normalize(cap);
+        return force;
     }
 
     private static double speed(double error, double limit, double max) {

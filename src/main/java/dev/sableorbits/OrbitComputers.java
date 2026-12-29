@@ -1,0 +1,295 @@
+package dev.sableorbits;
+
+import dan200.computercraft.api.ComputerCraftAPI;
+import dan200.computercraft.api.lua.IArguments;
+import dan200.computercraft.api.lua.IComputerSystem;
+import dan200.computercraft.api.lua.ILuaAPI;
+import dan200.computercraft.api.lua.LuaException;
+import dan200.computercraft.api.lua.LuaFunction;
+import dan200.computercraft.api.peripheral.PeripheralCapability;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import org.joml.Vector3d;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Physical access is rechecked for each call, including after moves and dimension changes. */
+public final class OrbitComputers implements ILuaAPI {
+    private final IComputerSystem computer;
+
+    static void register(IEventBus bus) {
+        ComputerCraftAPI.registerAPIFactory(OrbitComputers::new);
+        ComputerCraftAPI.registerAPIFactory(SatelliteRadio::new);
+        bus.addListener(OrbitComputers::capabilities);
+    }
+
+    private static void capabilities(RegisterCapabilitiesEvent event) {
+        event.registerBlockEntity(PeripheralCapability.get(), Thrusters.ENTITY.get(),
+                (engine, face) -> new EnginePeripheral(engine));
+    }
+
+    OrbitComputers(IComputerSystem computer) {
+        this.computer = computer;
+    }
+
+    @Override public String[] getNames() { return new String[]{"orbit"}; }
+
+    static ServerSubLevel onboard(IComputerSystem computer) {
+        var level = computer.getLevel();
+        if (!SableOrbits.isSpace(level) || !(Sable.HELPER.getContaining(level, computer.getPosition())
+                instanceof ServerSubLevel body) || body.isRemoved() || body.getMassTracker().isInvalid()) return null;
+        var solar = SableOrbits.system(level, SubLevelContainer.getContainer(level));
+        return body.getUniqueId().equals(solar.flight.craft) && solar.typeOf(body) == Celestial.SATELLITE ? body : null;
+    }
+
+    private record Access(ServerSubLevel body, ServerSubLevelContainer container, SolarSystem solar, Satellite flight) {
+        UUID resolve(String name) throws LuaException {
+            for (Celestial type : Celestial.values()) {
+                if (type.id().equals(name) && !type.fragment()) {
+                    var target = solar.find(container, type);
+                    if (target != null) return target.getUniqueId();
+                }
+            }
+            try {
+                UUID id = UUID.fromString(name);
+                if (solar.contact(container, id) != null) return id;
+            } catch (IllegalArgumentException ignored) { }
+            throw new LuaException("Unknown target. Use a named body or a contact UUID");
+        }
+
+        UUID other(String name) throws LuaException {
+            UUID id = resolve(name);
+            if (id.equals(flight.craft)) throw new LuaException("Cannot target own satellite");
+            return id;
+        }
+    }
+
+    private Access access() throws LuaException {
+        var body = onboard(computer);
+        if (body == null) throw new LuaException("Install this computer on the generated satellite");
+        var container = SubLevelContainer.getContainer(computer.getLevel());
+        var solar = SableOrbits.system(computer.getLevel(), container);
+        return new Access(body, container, solar, solar.flight);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final boolean isOnboard() {
+        return onboard(computer) != null;
+    }
+
+    private static Map<String, Double> vector(Vector3d v) {
+        return Map.of("x", v.x, "y", v.y, "z", v.z);
+    }
+
+    private static Map<String, Object> describe(SolarSystem.Contact c, Vector3d center) {
+        return Map.of("id", c.id().toString(), "type", c.type(), "position", vector(c.center()),
+                "velocity", vector(c.velocity()), "mass", c.mass(), "radius", c.radius(),
+                "distance", center.distance(c.center()));
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> telemetry() throws LuaException {
+        var a = access();
+        Satellite f = a.flight;
+        var body = a.body;
+        var pose = body.logicalPose().orientation();
+        var pipeline = a.container.physicsSystem().getPipeline();
+        var center = SableOrbits.center(body);
+        var host = a.solar.contact(a.container, f.target);
+        var sun = a.solar.sun(a.container);
+        var p = f.proximity;
+        return Map.ofEntries(Map.entry("tick", computer.getLevel().getGameTime()), Map.entry("sampleTick", f.sampleTick),
+                Map.entry("id", f.craft.toString()), Map.entry("position", vector(center)),
+                Map.entry("velocity", vector(pipeline.getLinearVelocity(body, new Vector3d()))),
+                Map.entry("spin", vector(pipeline.getAngularVelocity(body, new Vector3d()))),
+                Map.entry("forward", vector(pose.transform(new Vector3d(0, 0, -1)))),
+                Map.entry("up", vector(pose.transform(new Vector3d(0, 1, 0)))),
+                Map.entry("mass", body.getMassTracker().getMass()), Map.entry("gravity", vector(f.acceleration)),
+                Map.entry("force", vector(f.lastForce)), Map.entry("jets", f.jets()),
+                Map.entry("maxForce", StationKeeping.MAX_FORCE), Map.entry("mode", f.mission),
+                Map.entry("attitude", f.attitude), Map.entry("avoidance", f.avoid),
+                Map.entry("destination", f.destination == null ? "" : f.destination.toString()),
+                Map.entry("target", host == null ? "" : host.id().toString()),
+                Map.entry("altitude", host == null ? -1 : center.distance(host.center()) - host.radius()),
+                Map.entry("radius", f.radius), Map.entry("phase", Math.toDegrees(f.phase)),
+                Map.entry("inclination", Math.toDegrees(f.inclination)), Map.entry("node", Math.toDegrees(f.node)),
+                Map.entry("eccentricity", f.eccentricity), Map.entry("solarFlux", f.solarFlux),
+                Map.entry("sun", vector(sun == null ? new Vector3d() : SableOrbits.center(sun).sub(center))),
+                Map.entry("hazard", p.threat == null ? Map.of() : Map.of("id", p.threat.toString(),
+                        "seconds", p.eta, "clearance", p.clearance, "escape", vector(p.escape))));
+    }
+
+    @LuaFunction(mainThread = true)
+    public final List<Map<String, Object>> history() throws LuaException {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (var sample : access().flight.recorder) {
+            rows.add(Map.of("tick", sample.tick(), "position", vector(sample.position()),
+                    "velocity", vector(sample.velocity()), "mass", sample.mass(), "solarFlux", sample.flux(),
+                    "mode", sample.mission(), "jets", sample.jets(), "hazard", sample.hazard()));
+        }
+        return rows;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> inspect(String name) throws LuaException {
+        var a = access();
+        return describe(a.solar.contact(a.container, a.resolve(name)), SableOrbits.center(a.body));
+    }
+
+    @LuaFunction(mainThread = true)
+    public final List<Map<String, Object>> scan(IArguments args) throws LuaException {
+        var a = access();
+        double range = args.optFiniteDouble(0, 512);
+        int offset = args.optInt(1, 0);
+        if (range <= 0 || offset < 0) throw new LuaException("Expected positive range and non-negative offset");
+        var center = SableOrbits.center(a.body);
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (var c : a.flight.contacts.values()) {
+            if (center.distance(c.center()) > range || offset-- > 0) continue;
+            results.add(describe(c, center));
+            if (results.size() == 64) return results;
+        }
+        for (var rock : a.solar.dormant()) {
+            if (a.flight.contacts.containsKey(rock.id()) || center.distance(rock.position()) > range || offset-- > 0) continue;
+            results.add(describe(a.solar.contact(a.container, rock.id()), center));
+            if (results.size() == 64) break;
+        }
+        return results;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final void setOrbit(IArguments args) throws LuaException {
+        var a = access();
+        UUID id = a.other(args.getString(0));
+        var target = a.solar.contact(a.container, id);
+        double requested = args.getFiniteDouble(1);
+        int axis = (int) requested;
+        if (axis != requested) throw new LuaException("Expected integer axis");
+        double phase = angle(args, 2), inclination = angle(args, 3), node = angle(args, 4);
+        double e = args.optFiniteDouble(5, 0);
+        if (target.type().equals("ship")) throw new LuaException("Expected a natural orbit target");
+        int minimum = Math.max(6, (int) Math.ceil(target.radius()) + 3);
+        if (axis > StationKeeping.MAX_RADIUS || e < 0 || e > 0.85 || axis * (1 - e) < minimum)
+            throw new LuaException("Expected periapsis >= " + minimum + ", axis <= 512 and 0 <= e <= 0.85");
+        a.flight.configure(id, axis, phase);
+        a.flight.inclination = inclination;
+        a.flight.node = node;
+        a.flight.eccentricity = e;
+    }
+
+    private static double angle(IArguments args, int i) throws LuaException {
+        return Math.toRadians(args.optFiniteDouble(i, 0) % 360);
+    }
+
+    private static Vector3d vector(IArguments args, int first, double limit) throws LuaException {
+        var v = new Vector3d(args.getFiniteDouble(first), args.getFiniteDouble(first + 1), args.getFiniteDouble(first + 2));
+        if (v.lengthSquared() > limit * limit) throw new LuaException("Vector magnitude must be <= " + limit);
+        return v;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final void fly(IArguments args) throws LuaException {
+        var a = access();
+        var f = a.flight;
+        String mode = args.getString(0);
+        UUID destination = null;
+        double speed = 0;
+        switch (mode) {
+            case "orbit", "coast" -> { }
+            case "impact", "rendezvous" -> {
+                destination = a.other(args.getString(1));
+                speed = args.optFiniteDouble(2, 12);
+            }
+            case "waypoint" -> {
+                speed = args.optFiniteDouble(4, 12);
+                if (speed <= 0 || speed > 48) throw new LuaException("Expected speed in (0,48]");
+                f.command.set(vector(args, 1, 30000000));
+            }
+            case "velocity" -> f.command.set(vector(args, 1, 48));
+            case "hold" -> {
+                f.command.set(SableOrbits.center(a.body));
+                mode = "waypoint";
+                speed = 12;
+            }
+            case "burn", "localBurn" -> {
+                double seconds = args.getFiniteDouble(4);
+                if (seconds < 0.05 || seconds > 60) throw new LuaException("Expected 0.05..60 seconds");
+                f.command.set(vector(args, 1, StationKeeping.MAX_FORCE));
+                f.burnSeconds = seconds;
+            }
+            default -> throw new LuaException("Unknown flight mode");
+        }
+        if (destination != null && (speed <= 0 || speed > 48)) throw new LuaException("Expected speed in (0,48]");
+        f.speed = speed;
+        f.destination = destination;
+        f.mission = mode;
+        f.update(a.solar, a.container);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final void attitude(IArguments args) throws LuaException {
+        var a = access();
+        String mode = args.getString(0);
+        UUID tracking = null;
+        switch (mode) {
+            case "free", "damp", "level" -> { }
+            case "rate" -> a.flight.pointing.set(vector(args, 1, 1));
+            case "track" -> tracking = a.other(args.getString(1));
+            case "point" -> {
+                var direction = vector(args, 1, 30000000);
+                if (direction.lengthSquared() < 1e-9) throw new LuaException("Expected nonzero direction");
+                a.flight.pointing.set(direction);
+            }
+            default -> throw new LuaException("Unknown attitude mode");
+        }
+        a.flight.attitude = mode;
+        a.flight.tracking = tracking;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final void setAvoidance(boolean enabled) throws LuaException {
+        access().flight.avoid = enabled;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final int capture(IArguments args) throws LuaException {
+        var a = access();
+        CameraFrame.Band band;
+        try {
+            band = CameraFrame.Band.valueOf(args.optString(0, "optical").toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new LuaException("Choose optical, infrared, ultraviolet or depth");
+        }
+        try {
+            return a.flight.camera.capture(a.solar, a.container, a.body, band,
+                    args.optInt(1, 640), args.optInt(2, 360), args.optFiniteDouble(3, 60));
+        } catch (IllegalArgumentException e) {
+            throw new LuaException(e.getMessage());
+        }
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> photo(int id) throws LuaException {
+        try {
+            return access().flight.camera.status(id);
+        } catch (IllegalArgumentException e) {
+            throw new LuaException(e.getMessage());
+        }
+    }
+
+    @LuaFunction(mainThread = true)
+    public final byte[] readPhoto(int id, int chunk) throws LuaException {
+        try {
+            return access().flight.camera.read(id, chunk);
+        } catch (IllegalArgumentException e) {
+            throw new LuaException(e.getMessage());
+        }
+    }
+}

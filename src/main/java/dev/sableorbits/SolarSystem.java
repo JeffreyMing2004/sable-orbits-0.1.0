@@ -221,6 +221,28 @@ final class SolarSystem {
         return targets;
     }
 
+    record Contact(UUID id, String type, Vector3d center, Vector3d velocity, double mass, double radius) {}
+
+    Contact contact(ServerSubLevelContainer container, UUID id) {
+        if (id == null) return null;
+        BeltData.Rock rock = belt.dormant.get(id);
+        if (rock != null) return new Contact(id, rock.type().id(), rock.position(), rock.velocity(),
+                Long.bitCount(rock.pieces()) * 0.005, 2.5);
+        if (!(container.getSubLevel(id) instanceof ServerSubLevel body)
+                || body.isRemoved() || body.getMassTracker().isInvalid()) return null;
+        Celestial type = typeOf(body);
+        int side = type == WATER ? WaterPlanet.side(body) : type == null ? 0 : type.side;
+        var center = SableOrbits.center(body);
+        var box = body.boundingBox();
+        double r = side > 0 ? side * Math.sqrt(3) / 2 : Math.sqrt(Vector3d.lengthSquared(
+                Math.max(center.x - box.minX(), box.maxX() - center.x),
+                Math.max(center.y - box.minY(), box.maxY() - center.y),
+                Math.max(center.z - box.minZ(), box.maxZ() - center.z)));
+        return new Contact(id, type == null ? "ship" : type.id(), center,
+                container.physicsSystem().getPipeline().getLinearVelocity(body, new Vector3d()),
+                body.getMassTracker().getMass(), r);
+    }
+
     boolean available(ServerSubLevelContainer container, Target target) {
         if (belt.dormant.containsKey(target.id)) return true;
         return members.get(target.id) == target.type && target.type != SATELLITE
@@ -382,10 +404,14 @@ final class SolarSystem {
         var sun = sun(container);
         if (sun != null) belt.advance(level.getGameTime(), SableOrbits.center(sun), sun.getMassTracker().getMass());
         Vector3d anchor = new Vector3d();
+        var craft = find(container, SATELLITE);
+        Vector3d observer = craft == null || craft.getMassTracker().isInvalid() ? null : SableOrbits.center(craft);
         var sleeping = belt.dormant.values().iterator();
-        while (!level.players().isEmpty() && sleeping.hasNext()) {
+        while ((observer != null || !level.players().isEmpty()) && sleeping.hasNext()) {
             BeltData.Rock rock = sleeping.next();
-            if (!playerWithin(level, rock.anchor(anchor), WAKE_DISTANCE)) continue;
+            rock.anchor(anchor);
+            if ((observer == null || observer.distanceSquared(anchor) > WAKE_DISTANCE)
+                    && !playerWithin(level, anchor, WAKE_DISTANCE)) continue;
             int free = container.getOccupancy().nextClearBit(0);
             int side = 1 << container.getLogSideLength();
             if (free >= side * side) break;
@@ -424,7 +450,8 @@ final class SolarSystem {
             }
             Pose3d pose = body.logicalPose();
             Vector3d center = Celestial.center(body, pose, 1);
-            if (playerWithin(level, center, SLEEP_DISTANCE)) continue;
+            if ((observer != null && observer.distanceSquared(center) <= SLEEP_DISTANCE)
+                    || playerWithin(level, center, SLEEP_DISTANCE)) continue;
             if (container.getAllTickets().get(id).tickets().size() > 1) continue;
             long pieces = FragmentPieces.mask(body, type);
             if (pieces == 0 || !canSleep(body, type, pieces)) continue;
